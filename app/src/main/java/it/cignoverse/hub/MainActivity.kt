@@ -61,6 +61,15 @@ class MainActivity : Activity() {
     private var current = "Home"
     private var needsRefresh = false
 
+    // Aggiornamenti automatici: controllo all'avvio, al massimo ogni 6 ore.
+    private val prefs by lazy { getSharedPreferences("cignoverse", MODE_PRIVATE) }
+    private var pendingUpdates: List<AppEntry> = emptyList()
+    private var downloadingUpdate: String? = null
+    private var downloadedUpdate: Pair<AppEntry, File>? = null
+    private var bannerBar: ProgressBar? = null
+    private var bannerBtn: TextView? = null
+    private var bannerNote: TextView? = null
+
     private val animationsEnabled: Boolean
         get() = try {
             Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
@@ -130,10 +139,12 @@ class MainActivity : Activity() {
         setContentView(root)
         root.requestApplyInsets()
         show("Home")
-        loadCatalog()
+        // Controllo aggiornamenti all'avvio (con limite di frequenza).
+        checkUpdates(force = false)
     }
 
     private fun setupSystemBars() {
+      try {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 30) {
@@ -152,11 +163,14 @@ class MainActivity : Activity() {
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
+      } catch (e: Exception) { /* barre di sistema predefinite */ }
     }
 
     override fun onResume() {
         super.onResume()
         if (::content.isInitialized && needsRefresh) { needsRefresh = false; show(current) }
+        // Rientro nell'app dopo ore: ricontrolla solo se è passato l'intervallo.
+        if (::content.isInitialized) checkUpdates(force = false)
     }
 
     // ---------- componenti ----------
@@ -187,7 +201,9 @@ class MainActivity : Activity() {
     )
 
     private fun icon(name: String, sizeDp: Int, tint: Int): ImageView = ImageView(this).apply {
-        setImageResource(resId(name)); setColorFilter(tint)
+        val id = resId(name)
+        if (id != 0) try { setImageResource(id) } catch (e: Exception) { setImageDrawable(null) }
+        setColorFilter(tint)
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -196,7 +212,9 @@ class MainActivity : Activity() {
         background = rounded(Color.parseColor("#EEF3FF"), 14)
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
         addView(ImageView(this@MainActivity).apply {
-            setImageResource(resId("logo_cignoverse"))
+            val id = resId("logo_cignoverse")
+            if (id != 0) try { setImageResource(id) } catch (e: Exception) { setImageDrawable(null) }
+            scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Logo Cignoverse"
         }, FrameLayout.LayoutParams(dp(sizeDp - 10), dp(sizeDp - 10), Gravity.CENTER))
     }
@@ -266,7 +284,7 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.1.1"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.2.0"}", blue))
     }
 
     private fun page(block: LinearLayout.() -> Unit) {
@@ -331,6 +349,7 @@ class MainActivity : Activity() {
         current = section
         when (section) {
             "Home" -> page {
+                updateBanner()?.let { addView(it) }
                 addView(heroCard())
                 addView(sectionTitle("Progetti", "Le app del Cignoverse"))
                 catalog.filter { it.id != "hub" }.forEach { addView(appCard(it, compact = true)) }
@@ -339,6 +358,7 @@ class MainActivity : Activity() {
                 })
             }
             "App" -> page {
+                updateBanner()?.let { addView(it) }
                 addView(sectionTitle("App manager", "Scarica e aggiorna"))
                 addView(text("Tutte le app del Cignoverse in un unico posto: installa, apri e aggiorna quando esce una versione nuova.",
                     14.5f, muted).apply {
@@ -383,13 +403,39 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.1.1"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.2.0"}",
                                 13.5f, muted))
                         })
                     })
-                    addView(button("Controlla aggiornamenti") { show("App") }.apply {
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(16), 0, 0)
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                            addView(text("Aggiornamenti automatici", 15.5f, ink, bold = true))
+                            addView(text("Controllo all'apertura e download in background: Android chiede comunque la tua conferma per installare.",
+                                13f, muted).apply { setPadding(0, dp(3), dp(10), 0) })
+                        })
+                        val on = prefs.getBoolean("auto_updates", true)
+                        addView(chip(if (on) "Attivi" else "Disattivi", if (on) green else muted).apply {
+                            isClickable = true; isFocusable = true
+                            contentDescription = "Aggiornamenti automatici: " + if (on) "attivi, tocca per disattivare" else "disattivi, tocca per attivare"
+                            setOnClickListener {
+                                prefs.edit().putBoolean("auto_updates", !on).apply()
+                                toast(if (!on) "Aggiornamenti automatici attivi." else "Aggiornamenti automatici disattivi: usa Controlla aggiornamenti.")
+                                show(current)
+                                if (!on) checkUpdates(force = true)
+                            }
+                        })
+                    })
+                    addView(button("Controlla aggiornamenti") { checkUpdates(force = true, manual = true) }.apply {
                         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
                     })
+                    val last = prefs.getLong("last_update_check", 0L)
+                    addView(text(if (last > 0) "Ultimo controllo: " + java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale.ITALIAN).format(java.util.Date(last))
+                                 else "Nessun controllo ancora effettuato.",
+                        12.5f, muted).apply { setPadding(dp(4), dp(10), 0, 0) })
                 })
             }
         }
@@ -529,14 +575,153 @@ class MainActivity : Activity() {
         val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
                    else @Suppress("DEPRECATION") info.versionCode.toLong()
         code to (info.versionName ?: code.toString())
-    } catch (e: PackageManager.NameNotFoundException) { null }
+    } catch (e: Exception) { null }
 
     private fun launchApp(app: AppEntry) {
         val intent = packageManager.getLaunchIntentForPackage(app.pkg)
         if (intent != null) startActivity(intent) else toast("Non riesco ad aprire ${app.name}.")
     }
 
-    private fun downloadAndInstall(app: AppEntry) {
+
+    // ---------- aggiornamenti automatici ----------
+
+    private fun checkUpdates(force: Boolean, manual: Boolean = false) {
+        if (!force && !prefs.getBoolean("auto_updates", true)) return
+        val now = System.currentTimeMillis()
+        val last = prefs.getLong("last_update_check", 0L)
+        if (!force && now - last < 6 * 60 * 60 * 1000L) {
+            // Catalogo già noto: ricalcola comunque gli aggiornamenti in sospeso.
+            refreshPending(); return
+        }
+        loadCatalog { ok ->
+            if (ok) prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
+            refreshPending()
+            if (manual) runOnUiThread {
+                toast(when {
+                    !ok -> "Non riesco a controllare: connessione o catalogo non raggiungibile."
+                    pendingUpdates.isEmpty() -> "Tutto aggiornato: nessuna versione nuova."
+                    else -> "Aggiornamento disponibile: " + pendingUpdates.joinToString { it.name + " " + it.versionName }
+                })
+                if (!isFinishing && !isDestroyed) show(current)
+            }
+            maybeAutoDownload()
+        }
+    }
+
+    private fun refreshPending() {
+        val now = System.currentTimeMillis()
+        pendingUpdates = catalog.filter { app ->
+            if (app.apkUrl.isEmpty() || app.versionCode <= 0) return@filter false
+            val installed = installedVersion(app.pkg) ?: return@filter false
+            if (app.versionCode <= installed.first) return@filter false
+            // «Più tardi»: non riproporre la stessa versione per 24 ore.
+            val snoozed = prefs.getLong("snooze_${app.id}_${app.versionCode}", 0L)
+            if (now - snoozed < 24 * 60 * 60 * 1000L) return@filter false
+            // Download già fallito per questa versione: niente loop, riprova domani o a mano.
+            val failed = prefs.getLong("failed_${app.id}_${app.versionCode}", 0L)
+            now - failed >= 24 * 60 * 60 * 1000L
+        }
+        if (pendingUpdates.isNotEmpty() && (current == "Home" || current == "App"))
+            runOnUiThread { if (!isFinishing && !isDestroyed) show(current) }
+    }
+
+    private fun maybeAutoDownload() {
+        if (!prefs.getBoolean("auto_updates", true)) return
+        val app = pendingUpdates.firstOrNull() ?: return
+        if (downloadingUpdate != null || downloadedUpdate?.first?.id == app.id) return
+        startUpdateDownload(app)
+    }
+
+    private fun startUpdateDownload(app: AppEntry) {
+        if (downloadingUpdate != null) return
+        downloadingUpdate = app.id
+        downloadApk(app,
+            onProgress = { pct -> runOnUiThread {
+                bannerBar?.progress = pct
+                bannerNote?.text = "Scarico ${app.name} ${app.versionName} in background… $pct%"
+            } },
+            onDone = { file ->
+                downloadingUpdate = null
+                downloadedUpdate = app to file
+                runOnUiThread {
+                    bannerBar?.progress = 100
+                    bannerNote?.text = "${app.name} ${app.versionName} è pronta: Android ti chiederà conferma per installarla."
+                    bannerBtn?.text = "Installa aggiornamento"
+                    bannerBtn?.isEnabled = true; bannerBtn?.alpha = 1f
+                    if (!isFinishing && !isDestroyed && bannerBtn == null) show(current)
+                }
+            },
+            onError = {
+                downloadingUpdate = null
+                prefs.edit().putLong("failed_${app.id}_${app.versionCode}", System.currentTimeMillis()).apply()
+                runOnUiThread {
+                    bannerNote?.text = "Download di ${app.name} non riuscito: riproverò più tardi, oppure aggiorna dall'app manager."
+                    bannerBtn?.text = "Riprova ora"; bannerBtn?.isEnabled = true; bannerBtn?.alpha = 1f
+                }
+            })
+    }
+
+    private fun updateBanner(): LinearLayout? {
+        val app = pendingUpdates.firstOrNull() ?: return null
+        val ready = downloadedUpdate?.first?.id == app.id
+        val others = pendingUpdates.drop(1)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#4A3808"), Color.parseColor("#2A2105"))).apply {
+                cornerRadius = dp(24).toFloat(); setStroke(dp(1), gold)
+            }
+            elevation = dp(4).toFloat()
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(iconBadge("ic_download", gold))
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
+                    addView(text("Aggiornamento disponibile", 17.5f, ink, bold = true))
+                    addView(text("${app.name} ${app.versionName}" +
+                        if (others.isNotEmpty()) " · e " + others.joinToString { it.name } else "",
+                        13.5f, Color.parseColor("#E8D9A8")).apply { setPadding(0, dp(2), 0, 0) })
+                })
+            })
+            bannerNote = text(when {
+                ready -> "${app.name} ${app.versionName} è pronta: Android ti chiederà conferma per installarla."
+                downloadingUpdate == app.id -> "Scarico ${app.name} ${app.versionName} in background…"
+                else -> "La scarico in background; per installarla Android ti chiederà conferma."
+            }, 13.5f, Color.parseColor("#E8D9A8")).apply { setPadding(0, dp(12), 0, dp(10)) }
+            addView(bannerNote)
+            bannerBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100; progress = if (ready) 100 else 0
+                progressTintList = ColorStateList.valueOf(gold)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(6)).apply { bottomMargin = dp(14) }
+            }
+            addView(bannerBar)
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            bannerBtn = button(if (ready) "Installa aggiornamento" else "Aggiorna ora", "gold") {
+                val dl = downloadedUpdate
+                if (dl != null && dl.first.id == app.id) {
+                    if (ensureInstallPermission()) installApk(dl.first, dl.second)
+                } else if (downloadingUpdate == null) {
+                    prefs.edit().remove("failed_${app.id}_${app.versionCode}").apply()
+                    bannerBtn?.text = "Scarico…"; bannerBtn?.isEnabled = false; bannerBtn?.alpha = 0.6f
+                    startUpdateDownload(app)
+                }
+            }.apply {
+                if (!ready && downloadingUpdate == app.id) { text = "Scarico…"; isEnabled = false; alpha = 0.6f }
+            }
+            row.addView(bannerBtn, LinearLayout.LayoutParams(0, -2, 1.6f))
+            row.addView(button("Più tardi") {
+                prefs.edit().putLong("snooze_${app.id}_${app.versionCode}", System.currentTimeMillis()).apply()
+                pendingUpdates = pendingUpdates.drop(1)
+                show(current)
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
+            addView(row)
+        }
+    }
+
+    private fun ensureInstallPermission(): Boolean {
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             AlertDialog.Builder(this)
                 .setTitle("Permesso di installazione")
@@ -546,8 +731,49 @@ class MainActivity : Activity() {
                     startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
                 }
                 .setNegativeButton("Annulla", null).show()
-            return
+            return false
         }
+        return true
+    }
+
+    private fun downloadApk(app: AppEntry, onProgress: (Int) -> Unit,
+                            onDone: (File) -> Unit, onError: () -> Unit) {
+        thread {
+            try {
+                val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
+                val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000; conn.readTimeout = 30000
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.2.0")
+                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
+                val total = conn.contentLengthLong
+                conn.inputStream.use { input ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024); var done = 0L; var lastPct = -1
+                        while (true) {
+                            val n = input.read(buf); if (n < 0) break
+                            out.write(buf, 0, n); done += n
+                            if (total > 0) {
+                                val pct = (done * 100 / total).toInt()
+                                if (pct != lastPct) { lastPct = pct; onProgress(pct) }
+                            }
+                        }
+                    }
+                }
+                // Integrità: il file deve essere l'APK atteso, pacchetto e versione giusti.
+                val info = packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+                    ?: throw Exception("APK non valido")
+                val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
+                           else @Suppress("DEPRECATION") info.versionCode.toLong()
+                if (info.packageName != app.pkg || code < app.versionCode) {
+                    file.delete(); throw Exception("APK non corrispondente")
+                }
+                onDone(file)
+            } catch (e: Exception) { onError() }
+        }
+    }
+
+    private fun downloadAndInstall(app: AppEntry) {
+        if (!ensureInstallPermission()) return
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Scarico ${app.name}")
@@ -555,36 +781,17 @@ class MainActivity : Activity() {
             .setView(FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(bar) })
             .setCancelable(false).create()
         dialog.show()
-        thread {
-            try {
-                val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
-                val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
-                conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.1.1")
-                if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
-                val total = conn.contentLengthLong
-                conn.inputStream.use { input ->
-                    file.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024); var done = 0L
-                        while (true) {
-                            val n = input.read(buf); if (n < 0) break
-                            out.write(buf, 0, n); done += n
-                            if (total > 0) runOnUiThread { bar.progress = (done * 100 / total).toInt() }
-                        }
-                    }
-                }
-                runOnUiThread { dialog.dismiss(); installApk(app, file) }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    dialog.dismiss()
-                    AlertDialog.Builder(this)
-                        .setTitle("Download non riuscito")
-                        .setMessage("Non sono riuscito a scaricare ${app.name}. Controlla la connessione e riprova.")
-                        .setPositiveButton("Riprova") { _, _ -> downloadAndInstall(app) }
-                        .setNegativeButton("Chiudi", null).show()
-                }
-            }
-        }
+        downloadApk(app,
+            onProgress = { pct -> runOnUiThread { bar.progress = pct } },
+            onDone = { file -> runOnUiThread { dialog.dismiss(); installApk(app, file) } },
+            onError = { runOnUiThread {
+                dialog.dismiss()
+                if (!isFinishing && !isDestroyed) AlertDialog.Builder(this)
+                    .setTitle("Download non riuscito")
+                    .setMessage("Non sono riuscito a scaricare ${app.name}. Controlla la connessione e riprova.")
+                    .setPositiveButton("Riprova") { _, _ -> downloadAndInstall(app) }
+                    .setNegativeButton("Chiudi", null).show()
+            } })
     }
 
     private fun installApk(app: AppEntry, file: File) {
@@ -601,12 +808,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadCatalog() {
+    private fun loadCatalog(onDone: ((Boolean) -> Unit)? = null) {
         thread {
             try {
                 val conn = URL("https://www.cignoverse.it/apps.json").openConnection() as HttpURLConnection
                 conn.connectTimeout = 10000; conn.readTimeout = 15000
-                if (conn.responseCode !in 200..299) return@thread
+                if (conn.responseCode !in 200..299) { onDone?.invoke(false); return@thread }
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val arr = json.getJSONArray("apps")
                 val list = mutableListOf<AppEntry>()
@@ -623,15 +830,20 @@ class MainActivity : Activity() {
                         icon = fallback?.icon ?: "ic_sparkle", color = fallback?.color ?: gold
                     ))
                 }
-                if (list.isNotEmpty() && list != catalog) runOnUiThread { catalog = list; show(current) }
-            } catch (e: Exception) { /* catalogo locale già mostrato */ }
+                if (list.isNotEmpty()) {
+                    val changed = list != catalog
+                    catalog = list
+                    if (changed) runOnUiThread { if (!isFinishing && !isDestroyed) show(current) }
+                }
+                onDone?.invoke(list.isNotEmpty())
+            } catch (e: Exception) { onDone?.invoke(false) /* catalogo locale già mostrato */ }
         }
     }
 
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.1.1", 4, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.2.0", 7, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "ic_sparkle", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
