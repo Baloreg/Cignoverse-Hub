@@ -74,6 +74,9 @@ class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private lateinit var header: LinearLayout
     private var gearButton: FrameLayout? = null
+    private var floatingGear: FrameLayout? = null
+    private var topInset = 0
+    private var floatingGearShown = false
     private lateinit var navWrap: FrameLayout
     private lateinit var nav: LinearLayout
     // Niente defaultCatalog() qui: usa i colori chiaro/scuro, che leggono
@@ -107,8 +110,10 @@ class MainActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
 
         val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // Header NON fisso: vive dentro lo scroll di ogni pagina e scorre
+        // via col contenuto. Quando è uscito, compare l'ingranaggio
+        // flottante in alto a destra, così le Impostazioni restano a un tocco.
         header = buildHeader()
-        main.addView(header, LinearLayout.LayoutParams(-1, -2))
         content = FrameLayout(this)
         main.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -124,6 +129,12 @@ class MainActivity : Activity() {
         }
         main.addView(navWrap, LinearLayout.LayoutParams(-1, -2))
         root.addView(main, FrameLayout.LayoutParams(-1, -1))
+        floatingGear = buildGear().apply {
+            elevation = dp(6).toFloat()
+            alpha = 0f; translationY = -dp(16).toFloat(); visibility = View.GONE
+        }
+        root.addView(floatingGear, FrameLayout.LayoutParams(dp(52), dp(52),
+            Gravity.TOP or Gravity.END).apply { rightMargin = dp(16); topMargin = dp(56) })
 
         // Insets: la barra app sta sempre SOPRA la barra di navigazione del
         // telefono. Il padding inferiore del contenitore nav assorbe l'inset
@@ -140,7 +151,11 @@ class MainActivity : Activity() {
                     left = insets.systemWindowInsetLeft; right = insets.systemWindowInsetRight
                 }
             }
-            header.setPadding(dp(20) + left, top + dp(14), dp(20) + right, dp(10))
+            topInset = top
+            (floatingGear?.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.topMargin = top + dp(10); it.rightMargin = right + dp(16)
+                floatingGear?.layoutParams = it
+            }
             navWrap.setPadding(dp(16) + left, dp(8), dp(16) + right, bottom + dp(12))
             WindowInsets.CONSUMED
         }
@@ -148,8 +163,9 @@ class MainActivity : Activity() {
         root.requestApplyInsets()
         show("Home")
         scheduleUpdateJob()
-        // Controllo aggiornamenti all'avvio (con limite di frequenza).
-        checkUpdates(force = false)
+        askNotificationsOnFirstLaunch()
+        // Controllo aggiornamenti automatico a ogni apertura, senza clic.
+        checkUpdates(force = true)
     }
 
     private fun setupSystemBars() {
@@ -182,7 +198,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (::content.isInitialized && needsRefresh) { needsRefresh = false; show(current) }
         // Rientro nell'app dopo ore: ricontrolla solo se è passato l'intervallo.
-        if (::content.isInitialized) checkUpdates(force = false)
+        if (::content.isInitialized) checkUpdates(force = true)
     }
 
     // ---------- componenti ----------
@@ -255,7 +271,23 @@ class MainActivity : Activity() {
                 else -> rounded(Color.TRANSPARENT, 999, line)
             })
             setOnClickListener { onClick() }
+            pressFeedback(this)
         }
+
+    // Micro-interazione: leggero schiacciamento alla pressione.
+    private fun pressFeedback(v: View) {
+        if (!animationsEnabled) return
+        v.setOnTouchListener { view, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN ->
+                    view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(160)
+                        .setInterpolator(DecelerateInterpolator()).start()
+            }
+            false
+        }
+    }
 
     private fun card(block: LinearLayout.() -> Unit): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -318,39 +350,90 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.1"}", blue))
-        gearButton = FrameLayout(this@MainActivity).apply {
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.2"}", blue))
+        gearButton = buildGear().apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(10) }
-            isClickable = true; isFocusable = true
-            contentDescription = "Apri le impostazioni"
-            background = rippleBg(rounded(surfaceHigh, 999))
-            addView(icon("ic_settings", 24, ink).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
-            })
-            setOnClickListener { if (current != "Impostazioni") show("Impostazioni") }
         }
         addView(gearButton)
+    }
+
+    private fun buildGear(): FrameLayout = FrameLayout(this).apply {
+        isClickable = true; isFocusable = true
+        contentDescription = "Apri le impostazioni"
+        background = rippleBg(rounded(surfaceHigh, 999))
+        addView(icon("ic_settings", 24, ink).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+        })
+        setOnClickListener {
+            if (animationsEnabled) getChildAt(0).animate().rotationBy(90f).setDuration(280)
+                .setInterpolator(DecelerateInterpolator()).start()
+            if (current != "Impostazioni") show("Impostazioni")
+        }
+    }
+
+    private fun updateGear(gear: FrameLayout) {
+        gear.background = rippleBg(rounded(if (current == "Impostazioni") primaryContainer else surfaceHigh, 999))
+        gear.contentDescription = if (pendingUpdates.isNotEmpty())
+            "Apri le impostazioni, ${pendingUpdates.size} aggiornamenti disponibili" else "Apri le impostazioni"
+        if (gear.childCount > 1) gear.removeViewAt(1)
+        if (pendingUpdates.isNotEmpty()) gear.addView(text(pendingUpdates.size.toString(), 11f, onTertiaryContainer, bold = true).apply {
+            gravity = Gravity.CENTER; background = rounded(tertiaryContainer, 999)
+            setPadding(dp(6), dp(1), dp(6), dp(1))
+            layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+            if (animationsEnabled) {
+                scaleX = 0.4f; scaleY = 0.4f
+                animate().scaleX(1f).scaleY(1f).setDuration(260)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+            }
+        })
+    }
+
+    private fun setFloatingGear(showIt: Boolean) {
+        val gear = floatingGear ?: return
+        if (showIt == floatingGearShown) return
+        floatingGearShown = showIt
+        if (!animationsEnabled) {
+            gear.visibility = if (showIt) View.VISIBLE else View.GONE
+            gear.alpha = if (showIt) 1f else 0f; gear.translationY = 0f; return
+        }
+        if (showIt) {
+            gear.visibility = View.VISIBLE
+            gear.animate().alpha(1f).translationY(0f).setDuration(240)
+                .setInterpolator(DecelerateInterpolator()).start()
+        } else {
+            gear.animate().alpha(0f).translationY(-dp(16).toFloat()).setDuration(200)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction { if (!floatingGearShown) gear.visibility = View.GONE }.start()
+        }
     }
 
     private fun page(block: LinearLayout.() -> Unit) {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(16))
+            setPadding(dp(20), topInset + dp(10), dp(20), dp(16))
+            // Header dentro lo scroll: scorre via col contenuto.
+            (header.parent as? android.view.ViewGroup)?.removeView(header)
+            header.setPadding(0, dp(4), 0, dp(8))
+            addView(header, LinearLayout.LayoutParams(-1, -2))
             block()
         }
         val scroll = ScrollView(this).apply {
             addView(col); isFillViewport = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = false
+            setOnScrollChangeListener { _, _, y, _, _ -> setFloatingGear(y > dp(72)) }
         }
+        floatingGearShown = false
+        floatingGear?.apply { alpha = 0f; translationY = -dp(16).toFloat(); visibility = View.GONE }
         content.removeAllViews(); content.addView(scroll)
         if (animationsEnabled) {
             for (i in 0 until col.childCount) {
                 val child = col.getChildAt(i)
-                child.alpha = 0f; child.translationY = dp(16).toFloat()
-                child.animate().alpha(1f).translationY(0f)
-                    .setStartDelay(minOf(i * 45L, 270L)).setDuration(320)
-                    .setInterpolator(DecelerateInterpolator()).start()
+                child.alpha = 0f; child.translationY = dp(22).toFloat()
+                child.scaleX = 0.98f; child.scaleY = 0.98f
+                child.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(minOf(i * 50L, 300L)).setDuration(360)
+                    .setInterpolator(DecelerateInterpolator(1.4f)).start()
             }
         }
         buildNav()
@@ -361,17 +444,8 @@ class MainActivity : Activity() {
         val items = listOf(
             "Home" to "ic_home", "App" to "ic_apps", "Community" to "ic_users"
         )
-        gearButton?.let { gear ->
-            gear.background = rippleBg(rounded(if (current == "Impostazioni") primaryContainer else surfaceHigh, 999))
-            gear.contentDescription = if (pendingUpdates.isNotEmpty())
-                "Apri le impostazioni, ${pendingUpdates.size} aggiornamenti disponibili" else "Apri le impostazioni"
-            if (gear.childCount > 1) gear.removeViewAt(1)
-            if (pendingUpdates.isNotEmpty()) gear.addView(text(pendingUpdates.size.toString(), 11f, onTertiaryContainer, bold = true).apply {
-                gravity = Gravity.CENTER; background = rounded(tertiaryContainer, 999)
-                setPadding(dp(6), dp(1), dp(6), dp(1))
-                layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-            })
-        }
+        gearButton?.let { updateGear(it) }
+        floatingGear?.let { updateGear(it) }
         items.forEach { (name, iconName) ->
             val selected = name == current
             val item = LinearLayout(this).apply {
@@ -397,6 +471,12 @@ class MainActivity : Activity() {
                         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(2) }
                         contentDescription = "${pendingUpdates.size} aggiornamenti disponibili"
                     })
+                }
+                pressFeedback(this)
+                if (selected && animationsEnabled) {
+                    scaleX = 0.94f; scaleY = 0.94f
+                    animate().scaleX(1f).scaleY(1f).setDuration(300)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
                 }
                 setOnClickListener { if (name != current) show(name) }
             }
@@ -470,7 +550,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.1"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.2"}",
                                 13.5f, muted))
                         })
                     })
@@ -677,15 +757,10 @@ class MainActivity : Activity() {
     // ---------- aggiornamenti automatici ----------
 
     private fun checkUpdates(force: Boolean, manual: Boolean = false) {
-        // Il catalogo (JSON leggero) si ricarica a ogni apertura/rientro,
-        // così nuove app e stati sono subito visibili. Il limite di 6 ore
-        // vale solo per controllo/download automatici e banner.
-        val now = System.currentTimeMillis()
-        val last = prefs.getLong("last_update_check", 0L)
-        val updateCheckDue = force ||
-            (prefs.getBoolean("auto_updates", true) && now - last >= 6 * 60 * 60 * 1000L)
+        // Rilevamento sempre, a ogni apertura/rientro: catalogo ricaricato,
+        // banner/badge/notifica tempestivi senza clic manuale. Solo il
+        // download automatico resta legato all'interruttore in Impostazioni.
         loadCatalog { ok ->
-            if (!updateCheckDue) return@loadCatalog
             if (ok) prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
             refreshPending()
             if (manual) runOnUiThread {
@@ -698,6 +773,24 @@ class MainActivity : Activity() {
             }
             maybeAutoDownload()
         }
+    }
+
+    // Prima apertura (installazione pulita): spiegazione breve e richiesta
+    // permesso notifiche, così gli aggiornamenti arrivano subito.
+    private fun askNotificationsOnFirstLaunch() {
+        if (prefs.getBoolean("notifications_asked", false)) return
+        prefs.edit().putBoolean("notifications_asked", true).apply()
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED) return
+        try {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Avvisi di aggiornamento")
+                .setMessage("Vuoi ricevere una notifica quando esce una nuova versione delle app Cignoverse? Così la installi subito, senza dover controllare a mano.")
+                .setPositiveButton("Sì, avvisami") { _, _ -> requestNotificationPermission() }
+                .setNegativeButton("Non ora", null)
+                .show()
+        } catch (e: Exception) { requestNotificationPermission() }
     }
 
     private fun requestNotificationPermission() {
@@ -882,7 +975,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.1")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.2")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1011,7 +1104,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.1", 13, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.2", 14, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
