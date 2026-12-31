@@ -74,6 +74,7 @@ class MainActivity : Activity() {
     private val cardBg2 get() = surface
 
     private lateinit var content: FrameLayout
+    private var animatedBg: AnimatedBackgroundView? = null
     private lateinit var header: LinearLayout
     private var gearButton: FrameLayout? = null
     private var floatingGear: FrameLayout? = null
@@ -115,6 +116,9 @@ class MainActivity : Activity() {
         setupSystemBars()
 
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
+        // Sfondo animato dietro a tutto: aloni e stelle leggere.
+        animatedBg = AnimatedBackgroundView(this, dark)
+        root.addView(animatedBg, FrameLayout.LayoutParams(-1, -1))
 
         val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // Header fisso in alto, sempre visibile in ogni sezione (richiesta
@@ -195,9 +199,15 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        animatedBg?.start()
         if (::content.isInitialized && needsRefresh) { needsRefresh = false; show(current) }
         // Rientro nell'app dopo ore: ricontrolla solo se è passato l'intervallo.
         if (::content.isInitialized) checkUpdates(force = true)
+    }
+
+    override fun onPause() {
+        animatedBg?.stop()
+        super.onPause()
     }
 
     // ---------- componenti ----------
@@ -550,7 +560,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.6"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.7"}",
                                 13.5f, muted))
                         })
                     })
@@ -588,7 +598,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                             addView(text("Notifiche aggiornamenti", 15.5f, ink, bold = true))
-                            addView(text("Quando esce una nuova versione te lo dico a schermo appena apri l'app, con notifica e badge su App e sull'ingranaggio in alto.",
+                            addView(text("Quando esce una nuova versione ti avviso con una notifica anche ad app chiusa: controllo in background ogni ora circa, più dialogo e badge quando apri l'app.",
                                 13f, muted).apply { setPadding(0, dp(3), dp(10), 0) })
                         })
                         addView(Switch(this@MainActivity).apply {
@@ -608,7 +618,7 @@ class MainActivity : Activity() {
                     })
                     val notifOk = UpdateNotifier.canNotify(this@MainActivity)
                     addView(text(if (notifOk)
-                        "Notifiche sul telefono: attive. Controllo in background ogni ora circa."
+                        "Notifiche sul telefono: attive. Controllo in background ogni ora circa, anche ad app chiusa e dopo il riavvio."
                         else "Notifiche sul telefono: NON attive (permesso mancante). Senza permesso la notifica di aggiornamento non può arrivare.",
                         13f, if (notifOk) muted else gold).apply {
                         setPadding(0, dp(12), 0, 0)
@@ -629,6 +639,16 @@ class MainActivity : Activity() {
                     }.apply {
                         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
                     })
+                    addView(button("Prova controllo in background") {
+                        UpdateScheduler.scheduleBackgroundTest(this@MainActivity)
+                        toast("Controllo programmato tra circa un minuto: chiudi l'app e aspetta la notifica «Controllo in background riuscito».")
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+                    })
+                    val lastBg = prefs.getLong("last_background_check", 0L)
+                    addView(text(if (lastBg > 0) "Ultimo controllo in background: " + java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale.ITALIAN).format(java.util.Date(lastBg))
+                                 else "Controllo in background: in attesa del primo giro (entro circa un'ora, con rete).",
+                        12.5f, muted).apply { setPadding(dp(4), dp(10), 0, 0) })
                     val last = prefs.getLong("last_update_check", 0L)
                     addView(text(if (last > 0) "Ultimo controllo: " + java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale.ITALIAN).format(java.util.Date(last))
                                  else "Nessun controllo ancora effettuato.",
@@ -866,17 +886,10 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
     }
     private fun scheduleUpdateJob() {
-        try {
-            val js = getSystemService(android.app.job.JobScheduler::class.java)
-            val comp = android.content.ComponentName(this, UpdateCheckJobService::class.java)
-            val job = android.app.job.JobInfo.Builder(42, comp)
-                // Ogni ora circa: la notifica deve arrivare in giornata,
-                // non al controllo dopo 6 ore.
-                .setPeriodic(60 * 60 * 1000L, 15 * 60 * 1000L)
-                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
-                .setPersisted(true).build()
-            js?.schedule(job)
-        } catch (e: Exception) { }
+        // WorkManager, politica KEEP: riaprire l'app NON azzera il timer
+        // del controllo in background (era il difetto del vecchio job:
+        // riprogrammato a ogni apertura, rimandato di continuo).
+        UpdateScheduler.schedule(this)
     }
 
     private fun refreshPending() {
@@ -1115,7 +1128,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.6")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.7")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1318,7 +1331,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.6", 18, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.7", 19, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",

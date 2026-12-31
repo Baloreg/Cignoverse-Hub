@@ -29,6 +29,5 @@
             android:authorities="it.cignoverse.hub.apks"
             android:exported="false"
             android:grantUriPermissions="true" />
-    <service android:name=".UpdateCheckJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>
