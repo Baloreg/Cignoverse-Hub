@@ -9,11 +9,11 @@ android {
         applicationId = "it.cignoverse.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.4.8"
+        versionCode = 21
+        versionName = "1.4.9"
     }
     buildTypes {
-        release { isMinifyEnabled = false; isShrinkResources = false } // 1.4.8: niente R8, crash 1.4.7 da escludere
+        release { isMinifyEnabled = false; isShrinkResources = false } // niente R8: crash 1.4.7 da escludere
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     lint { checkReleaseBuilds = false; abortOnError = false }

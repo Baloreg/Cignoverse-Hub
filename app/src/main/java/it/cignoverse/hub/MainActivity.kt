@@ -42,6 +42,8 @@ data class AppEntry(
     val changelog: String = ""
 )
 
+data class ReleaseEntry(val app: String, val version: String, val date: String, val notes: String)
+
 data class House(val name: String, val icon: String, val traits: String, val role: String, val color: Int)
 
 class MainActivity : Activity() {
@@ -86,6 +88,7 @@ class MainActivity : Activity() {
     // resources, non ancora disponibili durante la costruzione dell'Activity
     // (crash all'avvio della 1.3.0). Il catalogo nasce in onCreate.
     private var catalog: List<AppEntry> = emptyList()
+    private var releases: List<ReleaseEntry> = emptyList()
     private var current = "Home"
     private var needsRefresh = false
 
@@ -112,6 +115,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         catalog = cachedCatalog() ?: defaultCatalog()
+        releases = cachedReleases() ?: defaultReleases()
         recordInstalledHistory()
         setupSystemBars()
 
@@ -500,6 +504,15 @@ class MainActivity : Activity() {
             "Home" -> page {
                 updateBanner()?.let { addView(it) }
                 addView(heroCard())
+                addView(sectionTitle("Notizie", "Ultime novità"))
+                if (releases.isEmpty()) {
+                    addView(card { addView(text("Nessuna novità dal catalogo per ora: appena esce una versione nuova, la trovi qui.", 14.5f, muted)) })
+                } else {
+                    releases.take(4).forEach { addView(newsCard(it)) }
+                    addView(button("Tutte le novità sul sito") { openUrl("https://www.cignoverse.it/novita") }.apply {
+                        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+                    })
+                }
                 addView(sectionTitle("Scorciatoie", "Dove vuoi andare?"))
                 addView(button("App manager: scarica e aggiorna", "primary") { show("App") }.apply {
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
@@ -562,7 +575,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.8"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.9"}",
                                 13.5f, muted))
                         })
                     })
@@ -675,26 +688,55 @@ class MainActivity : Activity() {
 
     private fun heroCard(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(primaryContainer, 32)
+        background = rounded(primaryContainer, 28)
         elevation = dp(1).toFloat()
-        setPadding(dp(22), dp(22), dp(22), dp(22))
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) }
         addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(logoTile(56))
-            addView(chip("Club del Cigno", gold).apply {
-                (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(14)
+            addView(logoTile(42))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) }
+                addView(text("Benvenuto nel Cignoverse", 20f, onPrimaryContainer, bold = true, spacing = 1.08f))
+                addView(text("Club del Cigno · app, Casate e community", 13f, onPrimaryContainer).apply {
+                    setPadding(0, dp(2), 0, 0)
+                })
             })
         })
-        addView(text("Benvenuto nel\nCignoverse", 30f, onPrimaryContainer, bold = true, spacing = 1.12f).apply {
-            setPadding(0, dp(16), 0, dp(8))
-        })
-        addView(text("Progetti, Casate e lore della community, più l'app manager per scaricare e aggiornare tutte le app.",
-            15f, onPrimaryContainer))
         addView(button("Fai il test di Smistamento", "gold") {
             openUrl("https://www.cignoverse.it/smistamento")
-        }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) } })
+        }.apply {
+            minHeight = dp(46); minimumHeight = dp(46)
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
+        })
     }
+
+    private fun newsCard(rel: ReleaseEntry): LinearLayout = card {
+        isClickable = true; isFocusable = true
+        contentDescription = "Novità: ${rel.app} ${rel.version}. ${rel.notes}"
+        setOnClickListener { openUrl("https://www.cignoverse.it/novita") }
+        pressFeedback(this)
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(text(rel.app, 16f, ink, bold = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            addView(chip("v${rel.version}", gold))
+        })
+        if (rel.date.isNotBlank()) addView(text(formatReleaseDate(rel.date), 12.5f, primary, bold = true).apply {
+            setPadding(0, dp(4), 0, 0)
+        })
+        if (rel.notes.isNotBlank()) addView(text(rel.notes, 14f, muted).apply {
+            setPadding(0, dp(7), 0, 0)
+        })
+    }
+
+    private fun formatReleaseDate(raw: String): String = try {
+        val parsed = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ITALIAN).parse(raw)
+        if (parsed == null) raw else java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.ITALIAN).format(parsed)
+    } catch (e: Exception) { raw }
 
     private fun appCard(app: AppEntry, compact: Boolean): LinearLayout = card {
         addView(LinearLayout(this@MainActivity).apply {
@@ -1130,7 +1172,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.8")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.9")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1248,11 +1290,13 @@ class MainActivity : Activity() {
                         changelog = o.optString("changelog")
                     ))
                 }
+                val relList = parseReleases(json)
                 if (list.isNotEmpty()) {
                     // Cache catalogo: avvio istantaneo anche offline.
                     try { File(filesDir, "catalog-cache.json").writeText(raw) } catch (e: Exception) { }
-                    val changed = list != catalog
+                    val changed = list != catalog || (relList.isNotEmpty() && relList != releases)
                     catalog = list
+                    if (relList.isNotEmpty()) releases = relList
                     recordInstalledHistory()
                     if (changed) runOnUiThread { if (!isFinishing && !isDestroyed) show(current) }
                 }
@@ -1283,6 +1327,23 @@ class MainActivity : Activity() {
         return catalog.sortedWith(compareBy({ if (favs.contains(it.id)) 0 else 1 },
             { favs.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }))
     }
+    private fun parseReleases(json: JSONObject): List<ReleaseEntry> = try {
+        val arr = json.optJSONArray("releases") ?: JSONArray()
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            ReleaseEntry(o.optString("app"), o.optString("version"), o.optString("date"), o.optString("notes"))
+        }.filter { it.app.isNotBlank() && it.version.isNotBlank() }
+    } catch (e: Exception) { emptyList() }
+    private fun cachedReleases(): List<ReleaseEntry>? = try {
+        val f = File(filesDir, "catalog-cache.json")
+        if (!f.exists()) null else parseReleases(JSONObject(f.readText())).ifEmpty { null }
+    } catch (e: Exception) { null }
+    private fun defaultReleases() = listOf(
+        ReleaseEntry("Cignoverse Hub", "1.4.9", "2026-12-31", "Sfondo più animato, benvenuto compatto e notizie in home."),
+        ReleaseEntry("Cignoverse Hub", "1.4.8", "2026-12-31", "Correzione crash della 1.4.7: notifiche, WorkManager e sfondo animato protetti."),
+        ReleaseEntry("Cignuroid", "1.18.5", "2026-12-31", "Copertine trovate meglio: varianti nome/regione e sorgenti libretro, placeholder con titolo e sistema."),
+        ReleaseEntry("Cignoverse Hub", "1.4.7", "2026-12-31", "Controllo aggiornamenti in background, icona notifica col cigno, sfondo animato.")
+    )
     private fun cachedCatalog(): List<AppEntry>? = try {
         val f = File(filesDir, "catalog-cache.json")
         if (!f.exists()) null else {
@@ -1333,7 +1394,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.8", 20, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.9", 21, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",
