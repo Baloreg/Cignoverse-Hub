@@ -73,6 +73,7 @@ class MainActivity : Activity() {
 
     private lateinit var content: FrameLayout
     private lateinit var header: LinearLayout
+    private var gearButton: FrameLayout? = null
     private lateinit var navWrap: FrameLayout
     private lateinit var nav: LinearLayout
     // Niente defaultCatalog() qui: usa i colori chiaro/scuro, che leggono
@@ -317,7 +318,18 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.0"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.1"}", blue))
+        gearButton = FrameLayout(this@MainActivity).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(10) }
+            isClickable = true; isFocusable = true
+            contentDescription = "Apri le impostazioni"
+            background = rippleBg(rounded(surfaceHigh, 999))
+            addView(icon("ic_settings", 24, ink).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+            })
+            setOnClickListener { if (current != "Impostazioni") show("Impostazioni") }
+        }
+        addView(gearButton)
     }
 
     private fun page(block: LinearLayout.() -> Unit) {
@@ -347,9 +359,19 @@ class MainActivity : Activity() {
     private fun buildNav() {
         nav.removeAllViews()
         val items = listOf(
-            "Home" to "ic_home", "App" to "ic_apps", "Casate" to "ic_crown",
-            "Community" to "ic_users", "Impostazioni" to "ic_settings"
+            "Home" to "ic_home", "App" to "ic_apps", "Community" to "ic_users"
         )
+        gearButton?.let { gear ->
+            gear.background = rippleBg(rounded(if (current == "Impostazioni") primaryContainer else surfaceHigh, 999))
+            gear.contentDescription = if (pendingUpdates.isNotEmpty())
+                "Apri le impostazioni, ${pendingUpdates.size} aggiornamenti disponibili" else "Apri le impostazioni"
+            if (gear.childCount > 1) gear.removeViewAt(1)
+            if (pendingUpdates.isNotEmpty()) gear.addView(text(pendingUpdates.size.toString(), 11f, onTertiaryContainer, bold = true).apply {
+                gravity = Gravity.CENTER; background = rounded(tertiaryContainer, 999)
+                setPadding(dp(6), dp(1), dp(6), dp(1))
+                layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+            })
+        }
         items.forEach { (name, iconName) ->
             val selected = name == current
             val item = LinearLayout(this).apply {
@@ -364,11 +386,11 @@ class MainActivity : Activity() {
                 addView(icon(iconName, 23, if (selected) onPrimaryContainer else muted).apply {
                     layoutParams = LinearLayout.LayoutParams(dp(23), dp(23)).apply { gravity = Gravity.CENTER_HORIZONTAL }
                 })
-                addView(text(if (name == "Impostazioni") "Impost." else name, 12f, if (selected) onPrimaryContainer else muted, bold = selected).apply {
+                addView(text(name, 12f, if (selected) onPrimaryContainer else muted, bold = selected).apply {
                     gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
-                if ((name == "App" || name == "Impostazioni") && pendingUpdates.isNotEmpty()) {
+                if (name == "App" && pendingUpdates.isNotEmpty()) {
                     addView(text(pendingUpdates.size.toString(), 11f, onTertiaryContainer, bold = true).apply {
                         gravity = Gravity.CENTER; background = rounded(tertiaryContainer, 999)
                         setPadding(dp(7), dp(1), dp(7), dp(1))
@@ -392,9 +414,14 @@ class MainActivity : Activity() {
             "Home" -> page {
                 updateBanner()?.let { addView(it) }
                 addView(heroCard())
-                addView(sectionTitle("Progetti", "Le app del Cignoverse"))
-                catalog.filter { it.id != "hub" }.forEach { addView(appCard(it, compact = true)) }
-                addView(button("Apri l'app manager", "primary") { show("App") }.apply {
+                addView(sectionTitle("Scorciatoie", "Dove vuoi andare?"))
+                addView(button("App manager: scarica e aggiorna", "primary") { show("App") }.apply {
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+                })
+                addView(button("Community e Casate") { show("Community") }.apply {
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+                })
+                addView(button("Impostazioni e aggiornamenti") { show("Impostazioni") }.apply {
                     layoutParams = LinearLayout.LayoutParams(-1, -2)
                 })
             }
@@ -409,13 +436,6 @@ class MainActivity : Activity() {
                 addView(text("Le app senza APK sono in arrivo: appena una versione sarà pronta, qui comparirà il pulsante per installarla.",
                     13f, muted).apply { setPadding(dp(4), dp(2), dp(4), 0) })
             }
-            "Casate" -> page {
-                addView(sectionTitle("Le Cinque Corone", "Le quattro Casate"))
-                houses().forEach { addView(houseCard(it)) }
-                addView(button("Conosci le Casate sul sito", "primary") {
-                    openUrl("https://www.cignoverse.it/casate")
-                }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2) })
-            }
             "Community" -> page {
                 addView(sectionTitle("Community", "Clan, lore e sfide"))
                 addView(linkCard("ic_users", violet, "Clan e classifica",
@@ -427,6 +447,11 @@ class MainActivity : Activity() {
                 addView(linkCard("ic_sparkle", gold, "Il Rito di Smistamento",
                     "Otto scelte per scoprire a quale Casata appartieni.",
                     "Fai il test", "https://www.cignoverse.it/smistamento"))
+                addView(sectionTitle("Le Cinque Corone", "Le quattro Casate"))
+                houses().forEach { addView(houseCard(it)) }
+                addView(button("Conosci le Casate sul sito", "primary") {
+                    openUrl("https://www.cignoverse.it/casate")
+                }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2) })
             }
             else -> page {
                 addView(sectionTitle("Impostazioni", "Account e aggiornamenti"))
@@ -445,7 +470,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.0"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.1"}",
                                 13.5f, muted))
                         })
                     })
@@ -483,7 +508,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                             addView(text("Notifiche aggiornamenti", 15.5f, ink, bold = true))
-                            addView(text("Quando esce una nuova versione ti avviso con una notifica e in app, con il badge su App e Impostazioni.",
+                            addView(text("Quando esce una nuova versione ti avviso con una notifica e in app, con il badge su App e sull'ingranaggio in alto.",
                                 13f, muted).apply { setPadding(0, dp(3), dp(10), 0) })
                         })
                         addView(Switch(this@MainActivity).apply {
@@ -857,7 +882,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.0")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.1")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -986,7 +1011,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.0", 11, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.1", 13, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
