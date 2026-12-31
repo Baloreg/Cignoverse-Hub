@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="it.cignoverse.hub">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <queries>
         <package android:name="it.cignoverse.hub" />
         <package android:name="it.cignoverse.ecocigno" />
@@ -28,5 +30,6 @@
             android:authorities="it.cignoverse.hub.apks"
             android:exported="false"
             android:grantUriPermissions="true" />
+    <service android:name=".UpdateCheckJobService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

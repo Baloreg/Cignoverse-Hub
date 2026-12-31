@@ -146,6 +146,7 @@ class MainActivity : Activity() {
         setContentView(root)
         root.requestApplyInsets()
         show("Home")
+        scheduleUpdateJob()
         // Controllo aggiornamenti all'avvio (con limite di frequenza).
         checkUpdates(force = false)
     }
@@ -316,7 +317,7 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.3.2"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.0"}", blue))
     }
 
     private fun page(block: LinearLayout.() -> Unit) {
@@ -347,7 +348,7 @@ class MainActivity : Activity() {
         nav.removeAllViews()
         val items = listOf(
             "Home" to "ic_home", "App" to "ic_apps", "Casate" to "ic_crown",
-            "Community" to "ic_users", "Profilo" to "ic_user"
+            "Community" to "ic_users", "Impostazioni" to "ic_settings"
         )
         items.forEach { (name, iconName) ->
             val selected = name == current
@@ -367,6 +368,14 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
+                if ((name == "App" || name == "Impostazioni") && pendingUpdates.isNotEmpty()) {
+                    addView(text(pendingUpdates.size.toString(), 11f, onTertiaryContainer, bold = true).apply {
+                        gravity = Gravity.CENTER; background = rounded(tertiaryContainer, 999)
+                        setPadding(dp(7), dp(1), dp(7), dp(1))
+                        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(2) }
+                        contentDescription = "${pendingUpdates.size} aggiornamenti disponibili"
+                    })
+                }
                 setOnClickListener { if (name != current) show(name) }
             }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -420,7 +429,8 @@ class MainActivity : Activity() {
                     "Fai il test", "https://www.cignoverse.it/smistamento"))
             }
             else -> page {
-                addView(sectionTitle("Profilo", "Il tuo account"))
+                addView(sectionTitle("Impostazioni", "Account e aggiornamenti"))
+                updateBanner()?.let { addView(it) }
                 addView(linkCard("ic_user", blue, "Accedi o registrati",
                     "Con l'account la tua Casata dello Smistamento resta custodita nel profilo.",
                     "Accedi / Registrati", "https://www.cignoverse.it/accedi", primary = true))
@@ -435,7 +445,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.3.2"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.0"}",
                                 13.5f, muted))
                         })
                     })
@@ -463,6 +473,28 @@ class MainActivity : Activity() {
                                 prefs.edit().putBoolean("auto_updates", checked).apply()
                                 toast(if (checked) "Aggiornamenti automatici attivi." else "Aggiornamenti automatici disattivi: usa Controlla aggiornamenti.")
                                 if (checked) checkUpdates(force = true)
+                            }
+                        })
+                    })
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(16), 0, 0)
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                            addView(text("Notifiche aggiornamenti", 15.5f, ink, bold = true))
+                            addView(text("Quando esce una nuova versione ti avviso con una notifica e in app, con il badge su App e Impostazioni.",
+                                13f, muted).apply { setPadding(0, dp(3), dp(10), 0) })
+                        })
+                        addView(Switch(this@MainActivity).apply {
+                            isChecked = prefs.getBoolean("update_notifications", true)
+                            contentDescription = "Notifiche aggiornamenti"
+                            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(onPrimary, muted))
+                            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(primary, surfaceHigh))
+                            setOnCheckedChangeListener { _, checked ->
+                                prefs.edit().putBoolean("update_notifications", checked).apply()
+                                if (checked) { requestNotificationPermission(); scheduleUpdateJob() }
+                                toast(if (checked) "Notifiche aggiornamenti attive." else "Notifiche aggiornamenti disattive.")
                             }
                         })
                     })
@@ -643,6 +675,22 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+    }
+    private fun scheduleUpdateJob() {
+        try {
+            val js = getSystemService(android.app.job.JobScheduler::class.java)
+            val comp = android.content.ComponentName(this, UpdateCheckJobService::class.java)
+            val job = android.app.job.JobInfo.Builder(42, comp)
+                .setPeriodic(6 * 60 * 60 * 1000L, 60 * 60 * 1000L)
+                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true).build()
+            js?.schedule(job)
+        } catch (e: Exception) { }
+    }
+
     private fun refreshPending() {
         val now = System.currentTimeMillis()
         pendingUpdates = catalog.filter { app ->
@@ -656,8 +704,10 @@ class MainActivity : Activity() {
             val failed = prefs.getLong("failed_${app.id}_${app.versionCode}", 0L)
             now - failed >= 24 * 60 * 60 * 1000L
         }
-        if (pendingUpdates.isNotEmpty() && (current == "Home" || current == "App"))
+        if (pendingUpdates.isNotEmpty()) {
+            UpdateNotifier.notifyIfNew(this, pendingUpdates.map { Triple(it.id, it.name, it.versionName to it.versionCode) })
             runOnUiThread { if (!isFinishing && !isDestroyed) show(current) }
+        }
     }
 
     private fun maybeAutoDownload() {
@@ -807,7 +857,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.3.2")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.0")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -936,7 +986,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.3.2", 11, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.0", 11, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
@@ -947,7 +997,7 @@ class MainActivity : Activity() {
             Color.parseColor("#5EC8E6")),
         AppEntry("cignuroid", "Cignuroid", "com.swordfish.cignuroid", "Disponibile",
             "Retro console su Android: emulazione Libretro con interfaccia pulita, buone prestazioni e supporto ai controller. I core si scaricano alla prima apertura.",
-            "1.18.2", 264, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
+            "1.18.3", 265, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
             "https://www.cignoverse.it/progetti/cignuroid", "app_cignuroid", violet)
     )
 
