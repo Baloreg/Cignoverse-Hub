@@ -15,16 +15,18 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Sfondo animato calmo ed elegante, in loop continuo senza salti.
+ * Sfondo animato vivo ma elegante, in loop continuo senza salti.
  *
  * Il segreto del loop perfetto: ogni movimento compie un numero INTERO
- * di cicli dentro la durata dell'animazione (40 secondi). Quando la
+ * di cicli dentro la durata dell'animazione (24 secondi). Quando la
  * fase riparte da 0, ogni seno vale esattamente come a fine ciclo,
  * quindi non c'è nessun riavvio visibile: gli aloni derivano avanti
  * e indietro, le stelle scintillano e tornano uguali.
  *
- * Rispetto alla 1.4.9: niente fasce di luce né anelli che si
- * espandono, deriva dimezzata, colori più tenui, stelle più lente.
+ * Via di mezzo chiesta da Luca: più movimento della 1.4.10 (troppo
+ * statica), senza fasce e anelli della 1.4.9 (troppo animata).
+ * Deriva e pulsazione più ampie, ciclo di 24 secondi, stelle che
+ * scintillano e oscillano piano: tutto con cicli interi, loop perfetto.
  *
  * Rispetta l'utente e il telefono: fermo se le animazioni di sistema
  * sono spente o se è attivo il risparmio batteria; in pausa quando
@@ -43,21 +45,21 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
     private data class Star(val x: Float, val y: Float, val r: Float, val tw: Float)
 
     private val orbs = if (dark) listOf(
-        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#2F6FD6"), 1, 0.055f, 0.0f),
-        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#6D55E8"), 1, 0.050f, 2.1f),
-        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#B07E00"), 2, 0.040f, 4.2f),
-        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#0E7C86"), 1, 0.045f, 1.3f),
-        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#9B3D7A"), 2, 0.038f, 3.4f)
+        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#2F6FD6"), 1, 0.105f, 0.0f),
+        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#6D55E8"), 1, 0.095f, 2.1f),
+        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#B07E00"), 2, 0.080f, 4.2f),
+        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#0E7C86"), 1, 0.088f, 1.3f),
+        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#9B3D7A"), 2, 0.075f, 3.4f)
     ) else listOf(
-        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#8FB6FA"), 1, 0.055f, 0.0f),
-        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#B7A6FA"), 1, 0.050f, 2.1f),
-        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#FFD873"), 2, 0.040f, 4.2f),
-        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#7FD1D9"), 1, 0.045f, 1.3f),
-        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#F2A7CF"), 2, 0.038f, 3.4f)
+        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#8FB6FA"), 1, 0.105f, 0.0f),
+        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#B7A6FA"), 1, 0.095f, 2.1f),
+        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#FFD873"), 2, 0.080f, 4.2f),
+        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#7FD1D9"), 1, 0.088f, 1.3f),
+        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#F2A7CF"), 2, 0.075f, 3.4f)
     )
 
     // Stelle fisse pseudo-casuali ma stabili (stessa disposizione sempre).
-    private val stars = (0 until 40).map { i ->
+    private val stars = (0 until 48).map { i ->
         val a = ((i * 37 + 11) % 100) / 100f
         val b = ((i * 53 + 29) % 100) / 100f
         Star(a, b, 1.1f + (i % 4) * 0.6f, (i % 11) / 11f)
@@ -84,7 +86,7 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
         if (animator != null) return
         if (!motionAllowed()) { invalidate(); return }
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 40000L
+            duration = 24000L
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             interpolator = LinearInterpolator()
@@ -109,15 +111,15 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
         super.onDraw(canvas)
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0 || h <= 0) return
-        // t va da 0 a 2π in 40 secondi; con cicli interi sin(t*cicli+offset)
+        // t va da 0 a 2π in 24 secondi; con cicli interi sin(t*cicli+offset)
         // vale uguale a t=0 e t=2π: il loop è continuo, senza salti.
         val t = phase * 2f * PI.toFloat()
         for (orb in orbs) {
             val a = t * orb.cycles + orb.offset
             val cx = (orb.cx + sin(a) * orb.drift) * w
-            val cy = (orb.cy + sin(a + 1.3f) * orb.drift * 0.8f) * h
-            val r = orb.r * maxOf(w, h) * (1f + 0.05f * sin(a * 2f + orb.cx * 6f))
-            val alpha = if (dark) 115 else 125
+            val cy = (orb.cy + sin(a + 1.3f) * orb.drift * 0.9f) * h
+            val r = orb.r * maxOf(w, h) * (1f + 0.10f * sin(a * 2f + orb.cx * 6f))
+            val alpha = if (dark) 145 else 150
             val center = Color.argb(alpha, Color.red(orb.color),
                 Color.green(orb.color), Color.blue(orb.color))
             val edge = Color.argb(0, Color.red(orb.color),
@@ -126,10 +128,13 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
             canvas.drawCircle(cx, cy, r, orbPaint)
         }
         for (s in stars) {
-            // Scintillio lento: 2 cicli interi nel loop, ampiezza morbida.
-            val twinkle = 0.45f + 0.55f * (0.5f + 0.5f * sin(t * 2f + s.tw * 6.28f))
-            starPaint.alpha = ((if (dark) 160 else 100) * twinkle).toInt()
-            canvas.drawCircle(s.x * w, s.y * h, s.r * resources.displayMetrics.density, starPaint)
+            // Scintillio e piccola oscillazione: 3 cicli interi nel loop,
+            // a fine ciclo ogni stella torna esattamente al suo posto.
+            val twinkle = 0.30f + 0.70f * (0.5f + 0.5f * sin(t * 3f + s.tw * 6.28f))
+            starPaint.alpha = ((if (dark) 190 else 120) * twinkle).toInt()
+            val sx = (s.x + 0.012f * sin(t * 3f + s.tw * 6.28f)) * w
+            val sy = (s.y + 0.010f * sin(t * 3f + s.tw * 6.28f + 1.3f)) * h
+            canvas.drawCircle(sx, sy, s.r * resources.displayMetrics.density, starPaint)
         }
       } catch (e: Throwable) { stop() }
     }

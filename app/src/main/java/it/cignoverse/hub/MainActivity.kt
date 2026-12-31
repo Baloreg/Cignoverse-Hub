@@ -42,7 +42,8 @@ data class AppEntry(
     val changelog: String = ""
 )
 
-data class ReleaseEntry(val app: String, val version: String, val date: String, val notes: String)
+data class ReleaseEntry(val app: String, val version: String, val date: String, val notes: String,
+    val title: String = "", val importance: String = "")
 
 data class House(val name: String, val icon: String, val traits: String, val role: String, val color: Int)
 
@@ -115,7 +116,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         catalog = cachedCatalog() ?: defaultCatalog()
-        releases = cachedReleases() ?: defaultReleases()
+        releases = cachedReleases() ?: defaultNews()
         recordInstalledHistory()
         setupSystemBars()
 
@@ -504,12 +505,12 @@ class MainActivity : Activity() {
             "Home" -> page {
                 updateBanner()?.let { addView(it) }
                 addView(heroCard())
-                addView(sectionTitle("Notizie", "Ultime novità"))
+                addView(sectionTitle("Notizie", "Notizie importanti"))
                 if (releases.isEmpty()) {
-                    addView(card { addView(text("Nessuna novità dal catalogo per ora: appena esce una versione nuova, la trovi qui.", 14.5f, muted)) })
+                    addView(card { addView(text("Nessuna notizia importante per ora: qui compaiono solo le novità che contano davvero.", 14.5f, muted)) })
                 } else {
-                    releases.take(4).forEach { addView(newsCard(it)) }
-                    addView(button("Tutte le novità sul sito") { openUrl("https://www.cignoverse.it/novita") }.apply {
+                    releases.filter { it.importance == "alta" }.take(3).forEach { addView(newsCard(it)) }
+                    addView(button("Notizie importanti sul sito") { openUrl("https://www.cignoverse.it/novita") }.apply {
                         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
                     })
                 }
@@ -575,7 +576,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.10"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.11"}",
                                 13.5f, muted))
                         })
                     })
@@ -715,15 +716,15 @@ class MainActivity : Activity() {
 
     private fun newsCard(rel: ReleaseEntry): LinearLayout = card {
         isClickable = true; isFocusable = true
-        contentDescription = "Novità: ${rel.app} ${rel.version}. ${rel.notes}"
+        contentDescription = "Notizia importante: ${rel.title.ifBlank { rel.app }}. ${rel.notes}"
         setOnClickListener { openUrl("https://www.cignoverse.it/novita") }
         pressFeedback(this)
         addView(LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(text(rel.app, 16f, ink, bold = true).apply {
+            addView(text(rel.title.ifBlank { rel.app }, 16f, ink, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             })
-            addView(chip("v${rel.version}", gold))
+            addView(chip(if (rel.version.isNotBlank()) "${rel.app} v${rel.version}" else rel.app, gold))
         })
         if (rel.date.isNotBlank()) addView(text(formatReleaseDate(rel.date), 12.5f, primary, bold = true).apply {
             setPadding(0, dp(4), 0, 0)
@@ -1172,7 +1173,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.10")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.11")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1327,23 +1328,31 @@ class MainActivity : Activity() {
         return catalog.sortedWith(compareBy({ if (favs.contains(it.id)) 0 else 1 },
             { favs.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }))
     }
+    // Solo notizie importanti: il catalogo le cura in "news" con
+    // importance="alta" (nuove app, funzioni importanti, annunci).
+    // I singoli cambiamenti di versione restano fuori da home e Novità.
     private fun parseReleases(json: JSONObject): List<ReleaseEntry> = try {
-        val arr = json.optJSONArray("releases") ?: JSONArray()
+        val arr = json.optJSONArray("news") ?: JSONArray()
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            ReleaseEntry(o.optString("app"), o.optString("version"), o.optString("date"), o.optString("notes"))
-        }.filter { it.app.isNotBlank() && it.version.isNotBlank() }
+            ReleaseEntry(o.optString("app"), o.optString("version"), o.optString("date"),
+                o.optString("notes"), o.optString("title"), o.optString("importance"))
+        }.filter { it.importance == "alta" && it.title.isNotBlank() }
     } catch (e: Exception) { emptyList() }
     private fun cachedReleases(): List<ReleaseEntry>? = try {
         val f = File(filesDir, "catalog-cache.json")
         if (!f.exists()) null else parseReleases(JSONObject(f.readText())).ifEmpty { null }
     } catch (e: Exception) { null }
-    private fun defaultReleases() = listOf(
-        ReleaseEntry("Cignoverse Hub", "1.4.10", "2026-12-31", "Sfondo animato in loop continuo senza salti, più calmo ed elegante."),
-        ReleaseEntry("Cignoverse Hub", "1.4.9", "2026-12-31", "Sfondo più animato, benvenuto compatto e notizie in home."),
-        ReleaseEntry("Cignoverse Hub", "1.4.8", "2026-12-31", "Correzione crash della 1.4.7: notifiche, WorkManager e sfondo animato protetti."),
-        ReleaseEntry("Cignuroid", "1.18.5", "2026-12-31", "Copertine trovate meglio: varianti nome/regione e sorgenti libretro, placeholder con titolo e sistema."),
-        ReleaseEntry("Cignoverse Hub", "1.4.7", "2026-12-31", "Controllo aggiornamenti in background, icona notifica col cigno, sfondo animato.")
+    private fun defaultNews() = listOf(
+        ReleaseEntry("Cignuroid", "1.18.5", "2026-12-31",
+            "La retro console del Cignoverse è disponibile dall'app manager, con obiettivi RetroAchievements in originale inglese e traduzioni umane su segnalazione.",
+            "Cignuroid è disponibile", "alta"),
+        ReleaseEntry("Cignoverse Hub", "1.4.11", "2026-12-31",
+            "L'hub controlla gli aggiornamenti in background e ti avvisa con una notifica col cigno, anche ad app chiusa.",
+            "Aggiornamenti in background", "alta"),
+        ReleaseEntry("Cignoverse", "", "2026-12-31",
+            "Sul sito trovi la pagina delle notizie importanti e la ricerca globale tra progetti, Casate, wiki e documentazione.",
+            "Novità e ricerca sul sito", "alta")
     )
     private fun cachedCatalog(): List<AppEntry>? = try {
         val f = File(filesDir, "catalog-cache.json")
@@ -1395,7 +1404,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.10", 22, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.11", 23, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",

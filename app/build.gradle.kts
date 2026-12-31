@@ -9,8 +9,8 @@ android {
         applicationId = "it.cignoverse.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.4.10"
+        versionCode = 23
+        versionName = "1.4.11"
     }
     buildTypes {
         release { isMinifyEnabled = false; isShrinkResources = false } // niente R8: crash 1.4.7 da escludere
