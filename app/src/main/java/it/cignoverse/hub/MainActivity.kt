@@ -364,7 +364,7 @@ class MainActivity : Activity() {
                 addView(icon(iconName, 23, if (selected) onPrimaryContainer else muted).apply {
                     layoutParams = LinearLayout.LayoutParams(dp(23), dp(23)).apply { gravity = Gravity.CENTER_HORIZONTAL }
                 })
-                addView(text(name, 12f, if (selected) onPrimaryContainer else muted, bold = selected).apply {
+                addView(text(if (name == "Impostazioni") "Impost." else name, 12f, if (selected) onPrimaryContainer else muted, bold = selected).apply {
                     gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
