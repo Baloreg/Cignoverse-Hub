@@ -117,10 +117,10 @@ class MainActivity : Activity() {
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
 
         val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        // Header NON fisso: vive dentro lo scroll di ogni pagina e scorre
-        // via col contenuto. Quando è uscito, compare l'ingranaggio
-        // flottante in alto a destra, così le Impostazioni restano a un tocco.
+        // Header fisso in alto, sempre visibile in ogni sezione (richiesta
+        // di Luca del 31 dicembre 2026); il contenuto scorre sotto.
         header = buildHeader()
+        main.addView(header, LinearLayout.LayoutParams(-1, -2))
         content = FrameLayout(this)
         main.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -136,12 +136,6 @@ class MainActivity : Activity() {
         }
         main.addView(navWrap, LinearLayout.LayoutParams(-1, -2))
         root.addView(main, FrameLayout.LayoutParams(-1, -1))
-        floatingGear = buildGear().apply {
-            elevation = dp(6).toFloat()
-            alpha = 0f; translationY = -dp(16).toFloat(); visibility = View.GONE
-        }
-        root.addView(floatingGear, FrameLayout.LayoutParams(dp(52), dp(52),
-            Gravity.TOP or Gravity.END).apply { rightMargin = dp(16); topMargin = dp(56) })
 
         // Insets: la barra app sta sempre SOPRA la barra di navigazione del
         // telefono. Il padding inferiore del contenitore nav assorbe l'inset
@@ -159,10 +153,7 @@ class MainActivity : Activity() {
                 }
             }
             topInset = top
-            (floatingGear?.layoutParams as? FrameLayout.LayoutParams)?.let {
-                it.topMargin = top + dp(10); it.rightMargin = right + dp(16)
-                floatingGear?.layoutParams = it
-            }
+            header.setPadding(dp(20) + left, top + dp(14), dp(20) + right, dp(10))
             navWrap.setPadding(dp(16) + left, dp(8), dp(16) + right, bottom + dp(12))
             WindowInsets.CONSUMED
         }
@@ -350,6 +341,8 @@ class MainActivity : Activity() {
 
     private fun buildHeader(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(bg)
+        elevation = dp(2).toFloat()
         setPadding(dp(20), dp(14), dp(20), dp(10))
         addView(logoTile(44))
         addView(LinearLayout(this@MainActivity).apply {
@@ -358,7 +351,6 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.4"}", blue))
         gearButton = buildGear().apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(10) }
         }
@@ -418,27 +410,14 @@ class MainActivity : Activity() {
     private fun page(block: LinearLayout.() -> Unit) {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), topInset + dp(10), dp(20), dp(16))
-            // Header solo nella homepage: nelle altre sezioni non serve,
-            // resta l'ingranaggio flottante per le Impostazioni.
-            (header.parent as? android.view.ViewGroup)?.removeView(header)
-            if (current == "Home") {
-                header.setPadding(0, dp(4), 0, dp(8))
-                addView(header, LinearLayout.LayoutParams(-1, -2))
-            }
+            setPadding(dp(20), dp(10), dp(20), dp(16))
             block()
         }
         val scroll = ScrollView(this).apply {
             addView(col); isFillViewport = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = false
-            setOnScrollChangeListener { _, _, y, _, _ ->
-                setFloatingGear(current != "Home" || y > dp(72))
-            }
         }
-        floatingGearShown = false
-        floatingGear?.apply { alpha = 0f; translationY = -dp(16).toFloat(); visibility = View.GONE }
-        if (current != "Home") setFloatingGear(true)
         content.removeAllViews(); content.addView(scroll)
         if (animationsEnabled) {
             for (i in 0 until col.childCount) {
@@ -571,7 +550,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.4"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.5"}",
                                 13.5f, muted))
                         })
                     })
@@ -1136,7 +1115,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.4")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.5")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1339,7 +1318,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.4", 16, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.5", 17, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
