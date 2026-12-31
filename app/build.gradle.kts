@@ -9,8 +9,8 @@ android {
         applicationId = "it.cignoverse.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.4.5"
+        versionCode = 18
+        versionName = "1.4.6"
     }
     buildTypes {
         release { isMinifyEnabled = true; isShrinkResources = true }

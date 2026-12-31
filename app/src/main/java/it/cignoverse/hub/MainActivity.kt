@@ -305,7 +305,7 @@ class MainActivity : Activity() {
 
     // Icona vera dell'app (bitmap/vector dai progetti), senza tinta:
     // Cignuroid e CignoLauncher sono le loro icone reali, Hub è il logo
-    // Cignoverse, EcoCigno è un placeholder finché non ha la sua icona.
+    // Cignoverse.
     private fun appIconBadge(app: AppEntry): FrameLayout = FrameLayout(this).apply {
         background = rounded(Color.parseColor("#EEF3FF"), 16, line)
         layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
@@ -550,7 +550,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.5"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.6"}",
                                 13.5f, muted))
                         })
                     })
@@ -1115,7 +1115,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.5")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.6")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1318,18 +1318,15 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.5", 17, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.6", 18, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
-        AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
-            "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
-            "", 0, "", "https://www.cignoverse.it/progetti/ecocigno", "app_ecocigno_placeholder", green),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",
             "", 0, "", "https://www.cignoverse.it/progetti/cignolauncher", "app_cignolauncher",
             Color.parseColor("#5EC8E6")),
         AppEntry("cignuroid", "Cignuroid", "com.swordfish.cignuroid", "Disponibile",
             "Retro console su Android: emulazione Libretro con interfaccia pulita, buone prestazioni e supporto ai controller. I core si scaricano alla prima apertura.",
-            "1.18.4", 266, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
+            "1.18.5", 267, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
             "https://www.cignoverse.it/progetti/cignuroid", "app_cignuroid", violet)
     )
 
