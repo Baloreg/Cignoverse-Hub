@@ -69,6 +69,8 @@ class MainActivity : Activity() {
     private var bannerBar: ProgressBar? = null
     private var bannerBtn: TextView? = null
     private var bannerNote: TextView? = null
+    @Volatile private var catalogLoading = false
+    private val catalogCallbacks = mutableListOf<(Boolean) -> Unit>()
 
     private val animationsEnabled: Boolean
         get() = try {
@@ -284,7 +286,7 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.2.0"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.2.1"}", blue))
     }
 
     private fun page(block: LinearLayout.() -> Unit) {
@@ -403,7 +405,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.2.0"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.2.1"}",
                                 13.5f, muted))
                         })
                     })
@@ -586,14 +588,15 @@ class MainActivity : Activity() {
     // ---------- aggiornamenti automatici ----------
 
     private fun checkUpdates(force: Boolean, manual: Boolean = false) {
-        if (!force && !prefs.getBoolean("auto_updates", true)) return
+        // Il catalogo (JSON leggero) si ricarica a ogni apertura/rientro,
+        // così nuove app e stati sono subito visibili. Il limite di 6 ore
+        // vale solo per controllo/download automatici e banner.
         val now = System.currentTimeMillis()
         val last = prefs.getLong("last_update_check", 0L)
-        if (!force && now - last < 6 * 60 * 60 * 1000L) {
-            // Catalogo già noto: ricalcola comunque gli aggiornamenti in sospeso.
-            refreshPending(); return
-        }
+        val updateCheckDue = force ||
+            (prefs.getBoolean("auto_updates", true) && now - last >= 6 * 60 * 60 * 1000L)
         loadCatalog { ok ->
+            if (!updateCheckDue) return@loadCatalog
             if (ok) prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
             refreshPending()
             if (manual) runOnUiThread {
@@ -743,7 +746,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.2.0")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.2.1")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -808,12 +811,32 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun finishCatalogLoad(onDone: ((Boolean) -> Unit)?, ok: Boolean) {
+        val waiting: List<(Boolean) -> Unit>
+        synchronized(catalogCallbacks) {
+            catalogLoading = false
+            waiting = catalogCallbacks.toList(); catalogCallbacks.clear()
+        }
+        onDone?.invoke(ok); waiting.forEach { it(ok) }
+    }
+
     private fun loadCatalog(onDone: ((Boolean) -> Unit)? = null) {
+        // Niente doppie richieste in parallelo (onCreate + onResume):
+        // chi arriva durante un caricamento aspetta lo stesso esito.
+        val nowMs = System.currentTimeMillis()
+        synchronized(catalogCallbacks) {
+            if (catalogLoading) { if (onDone != null) catalogCallbacks.add(onDone); return }
+            catalogLoading = true
+        }
         thread {
             try {
-                val conn = URL("https://www.cignoverse.it/apps.json").openConnection() as HttpURLConnection
+                // Cache-busting: mai una copia vecchia di Cloudflare/telefono.
+                val conn = URL("https://www.cignoverse.it/apps.json?t=$nowMs").openConnection() as HttpURLConnection
                 conn.connectTimeout = 10000; conn.readTimeout = 15000
-                if (conn.responseCode !in 200..299) { onDone?.invoke(false); return@thread }
+                conn.useCaches = false
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                conn.setRequestProperty("Pragma", "no-cache")
+                if (conn.responseCode !in 200..299) { finishCatalogLoad(onDone, false); return@thread }
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val arr = json.getJSONArray("apps")
                 val list = mutableListOf<AppEntry>()
@@ -835,15 +858,15 @@ class MainActivity : Activity() {
                     catalog = list
                     if (changed) runOnUiThread { if (!isFinishing && !isDestroyed) show(current) }
                 }
-                onDone?.invoke(list.isNotEmpty())
-            } catch (e: Exception) { onDone?.invoke(false) /* catalogo locale già mostrato */ }
+                finishCatalogLoad(onDone, list.isNotEmpty())
+            } catch (e: Exception) { finishCatalogLoad(onDone, false) /* catalogo locale già mostrato */ }
         }
     }
 
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.2.0", 7, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.2.1", 8, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "ic_sparkle", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
@@ -852,9 +875,10 @@ class MainActivity : Activity() {
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",
             "", 0, "", "https://www.cignoverse.it/progetti/cignolauncher", "ic_rocket",
             Color.parseColor("#5EC8E6")),
-        AppEntry("cignuroid", "Cignuroid", "it.cignoverse.cignuroid", "Prototipo",
-            "Retro console su Android: emulazione con interfaccia pulita, buone prestazioni e supporto ai controller.",
-            "", 0, "", "https://www.cignoverse.it/progetti/cignuroid", "ic_gamepad", violet)
+        AppEntry("cignuroid", "Cignuroid", "com.swordfish.cignuroid", "Disponibile",
+            "Retro console su Android: emulazione Libretro con interfaccia pulita, buone prestazioni e supporto ai controller. I core si scaricano alla prima apertura.",
+            "1.17.3", 258, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
+            "https://www.cignoverse.it/progetti/cignuroid", "ic_gamepad", violet)
     )
 
     private fun openUrl(url: String) {

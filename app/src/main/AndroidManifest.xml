@@ -6,7 +6,7 @@
         <package android:name="it.cignoverse.hub" />
         <package android:name="it.cignoverse.ecocigno" />
         <package android:name="it.cignoverse.cignolauncher" />
-        <package android:name="it.cignoverse.cignuroid" />
+        <package android:name="com.swordfish.cignuroid" />
     </queries>
     <application
         android:label="@string/app_name"
