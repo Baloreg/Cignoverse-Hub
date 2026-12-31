@@ -186,7 +186,7 @@ class UpdateCheckWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
                 .openConnection() as HttpURLConnection
             conn.connectTimeout = 10000; conn.readTimeout = 15000; conn.useCaches = false
             conn.setRequestProperty("Cache-Control", "no-cache")
-            conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.9 (background)")
+            conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.10 (background)")
             if (conn.responseCode !in 200..299) return Result.retry()
             val arr = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("apps")
             val updates = mutableListOf<Triple<String, String, Pair<String, Long>>>()

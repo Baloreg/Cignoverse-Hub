@@ -15,11 +15,16 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Sfondo animato elegante e leggero: cinque aloni colorati (blu, violetto,
- * oro, turchese e rosa Cignoverse) che derivano in modo ben visibile,
- * anelli luminosi che si espandono, fasce di luce in movimento e
- * stelle che scintillano. Niente immagini, solo cerchi con gradiente
- * radiale precalcolato: costo minimo, fluidità intatta.
+ * Sfondo animato calmo ed elegante, in loop continuo senza salti.
+ *
+ * Il segreto del loop perfetto: ogni movimento compie un numero INTERO
+ * di cicli dentro la durata dell'animazione (40 secondi). Quando la
+ * fase riparte da 0, ogni seno vale esattamente come a fine ciclo,
+ * quindi non c'è nessun riavvio visibile: gli aloni derivano avanti
+ * e indietro, le stelle scintillano e tornano uguali.
+ *
+ * Rispetto alla 1.4.9: niente fasce di luce né anelli che si
+ * espandono, deriva dimezzata, colori più tenui, stelle più lente.
  *
  * Rispetta l'utente e il telefono: fermo se le animazioni di sistema
  * sono spente o se è attivo il risparmio batteria; in pausa quando
@@ -30,43 +35,35 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
     private var phase = 0f
     private var animator: ValueAnimator? = null
 
+    // cycles: cicli interi nel loop (1 o 2) — mai valori frazionari,
+    // altrimenti a fine ciclo la posizione non coincide con l'inizio.
     private data class Orb(val cx: Float, val cy: Float, val r: Float,
-                           val color: Int, val speed: Float, val drift: Float)
+                           val color: Int, val cycles: Int, val drift: Float,
+                           val offset: Float)
     private data class Star(val x: Float, val y: Float, val r: Float, val tw: Float)
 
     private val orbs = if (dark) listOf(
-        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#2F6FD6"), 1.35f, 0.14f),
-        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#6D55E8"), 1.05f, 0.12f),
-        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#B07E00"), 0.85f, 0.10f),
-        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#0E7C86"), 1.55f, 0.11f),
-        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#9B3D7A"), 1.20f, 0.09f)
+        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#2F6FD6"), 1, 0.055f, 0.0f),
+        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#6D55E8"), 1, 0.050f, 2.1f),
+        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#B07E00"), 2, 0.040f, 4.2f),
+        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#0E7C86"), 1, 0.045f, 1.3f),
+        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#9B3D7A"), 2, 0.038f, 3.4f)
     ) else listOf(
-        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#8FB6FA"), 1.35f, 0.14f),
-        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#B7A6FA"), 1.05f, 0.12f),
-        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#FFD873"), 0.85f, 0.10f),
-        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#7FD1D9"), 1.55f, 0.11f),
-        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#F2A7CF"), 1.20f, 0.09f)
+        Orb(0.12f, 0.08f, 0.58f, Color.parseColor("#8FB6FA"), 1, 0.055f, 0.0f),
+        Orb(0.92f, 0.30f, 0.52f, Color.parseColor("#B7A6FA"), 1, 0.050f, 2.1f),
+        Orb(0.50f, 0.98f, 0.48f, Color.parseColor("#FFD873"), 2, 0.040f, 4.2f),
+        Orb(0.88f, 0.82f, 0.38f, Color.parseColor("#7FD1D9"), 1, 0.045f, 1.3f),
+        Orb(0.08f, 0.58f, 0.36f, Color.parseColor("#F2A7CF"), 2, 0.038f, 3.4f)
     )
 
     // Stelle fisse pseudo-casuali ma stabili (stessa disposizione sempre).
-    private val stars = (0 until 52).map { i ->
+    private val stars = (0 until 40).map { i ->
         val a = ((i * 37 + 11) % 100) / 100f
         val b = ((i * 53 + 29) % 100) / 100f
-        Star(a, b, 1.3f + (i % 4) * 0.8f, (i % 11) / 11f)
+        Star(a, b, 1.1f + (i % 4) * 0.6f, (i % 11) / 11f)
     }
 
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.2f
-        color = if (dark) Color.parseColor("#A8C7FA") else Color.parseColor("#2F5FB3")
-    }
-    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 34f
-        strokeCap = Paint.Cap.ROUND
-        color = if (dark) Color.parseColor("#F2C14E") else Color.parseColor("#8A6400")
-    }
     private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (dark) Color.parseColor("#E3E8F8") else Color.parseColor("#2F5FB3")
     }
@@ -87,7 +84,7 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
         if (animator != null) return
         if (!motionAllowed()) { invalidate(); return }
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 11000L
+            duration = 40000L
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             interpolator = LinearInterpolator()
@@ -112,12 +109,15 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
         super.onDraw(canvas)
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0 || h <= 0) return
+        // t va da 0 a 2π in 40 secondi; con cicli interi sin(t*cicli+offset)
+        // vale uguale a t=0 e t=2π: il loop è continuo, senza salti.
         val t = phase * 2f * PI.toFloat()
         for (orb in orbs) {
-            val cx = (orb.cx + sin(t * orb.speed) * orb.drift) * w
-            val cy = (orb.cy + sin(t * orb.speed * 0.8f + 1.3f) * orb.drift) * h
-            val r = orb.r * maxOf(w, h) * (1f + 0.13f * sin(t * orb.speed * 1.7f + orb.cx * 6f))
-            val alpha = if (dark) 155 else 165
+            val a = t * orb.cycles + orb.offset
+            val cx = (orb.cx + sin(a) * orb.drift) * w
+            val cy = (orb.cy + sin(a + 1.3f) * orb.drift * 0.8f) * h
+            val r = orb.r * maxOf(w, h) * (1f + 0.05f * sin(a * 2f + orb.cx * 6f))
+            val alpha = if (dark) 115 else 125
             val center = Color.argb(alpha, Color.red(orb.color),
                 Color.green(orb.color), Color.blue(orb.color))
             val edge = Color.argb(0, Color.red(orb.color),
@@ -125,26 +125,11 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
             orbPaint.shader = RadialGradient(cx, cy, r, center, edge, Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r, orbPaint)
         }
-        // Fasce di luce diagonali che attraversano lo schermo.
-        for (i in 0 until 3) {
-            val p = ((phase * (0.55f + i * 0.22f) + i * 0.37f) % 1f)
-            val x = (-0.25f + p * 1.5f) * w
-            bandPaint.alpha = if (dark) 26 else 20
-            canvas.drawLine(x, h * 1.05f, x + w * 0.55f, -h * 0.05f, bandPaint)
-        }
-        // Anelli luminosi che si espandono e svaniscono.
-        for (i in 0 until 3) {
-            val p = ((phase * 1.4f + i / 3f) % 1f)
-            val cx = (0.22f + i * 0.28f) * w
-            val cy = (0.18f + i * 0.30f) * h
-            ringPaint.alpha = ((1f - p) * (if (dark) 95 else 70)).toInt()
-            canvas.drawCircle(cx, cy, (0.05f + p * 0.42f) * maxOf(w, h), ringPaint)
-        }
         for (s in stars) {
-            val twinkle = 0.15f + 0.85f * (0.5f + 0.5f * sin(t * 4f + s.tw * 6.28f))
-            starPaint.alpha = ((if (dark) 215 else 130) * twinkle).toInt()
-            val sy = ((s.y - phase * 0.045f) % 1f + 1f) % 1f
-            canvas.drawCircle(s.x * w, sy * h, s.r * resources.displayMetrics.density, starPaint)
+            // Scintillio lento: 2 cicli interi nel loop, ampiezza morbida.
+            val twinkle = 0.45f + 0.55f * (0.5f + 0.5f * sin(t * 2f + s.tw * 6.28f))
+            starPaint.alpha = ((if (dark) 160 else 100) * twinkle).toInt()
+            canvas.drawCircle(s.x * w, s.y * h, s.r * resources.displayMetrics.density, starPaint)
         }
       } catch (e: Throwable) { stop() }
     }

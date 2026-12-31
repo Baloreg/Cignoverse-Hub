@@ -575,7 +575,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.9"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.10"}",
                                 13.5f, muted))
                         })
                     })
@@ -1172,7 +1172,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.9")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.10")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1339,6 +1339,7 @@ class MainActivity : Activity() {
         if (!f.exists()) null else parseReleases(JSONObject(f.readText())).ifEmpty { null }
     } catch (e: Exception) { null }
     private fun defaultReleases() = listOf(
+        ReleaseEntry("Cignoverse Hub", "1.4.10", "2026-12-31", "Sfondo animato in loop continuo senza salti, più calmo ed elegante."),
         ReleaseEntry("Cignoverse Hub", "1.4.9", "2026-12-31", "Sfondo più animato, benvenuto compatto e notizie in home."),
         ReleaseEntry("Cignoverse Hub", "1.4.8", "2026-12-31", "Correzione crash della 1.4.7: notifiche, WorkManager e sfondo animato protetti."),
         ReleaseEntry("Cignuroid", "1.18.5", "2026-12-31", "Copertine trovate meglio: varianti nome/regione e sorgenti libretro, placeholder con titolo e sistema."),
@@ -1394,7 +1395,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.9", 21, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.10", 22, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",
