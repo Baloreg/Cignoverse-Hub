@@ -23,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
@@ -41,17 +42,32 @@ data class House(val name: String, val icon: String, val traits: String, val rol
 
 class MainActivity : Activity() {
 
-    // Palette del sito (src/styles/global.css)
-    private val bg = Color.parseColor("#050816")
-    private val ink = Color.parseColor("#F4F7FF")
-    private val muted = Color.parseColor("#A8B3CC")
-    private val blue = Color.parseColor("#5EA8E8")
-    private val violet = Color.parseColor("#8B7CF6")
-    private val gold = Color.parseColor("#F2C14E")
-    private val green = Color.parseColor("#6FE3A5")
-    private val line = Color.parseColor("#26305E")
-    private val cardBg = Color.parseColor("#0D1330")
-    private val cardBg2 = Color.parseColor("#111A42")
+    // Material 3: palette tonale Cignoverse, chiaro e scuro di sistema.
+    private val dark: Boolean get() =
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    private fun c(light: String, darkHex: String) = Color.parseColor(if (dark) darkHex else light)
+    private val bg get() = c("#F7F9FF", "#0B1020")
+    private val surface get() = c("#FFFFFF", "#141A2E")
+    private val surfaceLow get() = c("#EEF2FB", "#11172A")
+    private val surfaceHigh get() = c("#E3E9F7", "#1D2542")
+    private val ink get() = c("#141B2D", "#E3E8F8")
+    private val muted get() = c("#4A5570", "#A8B3CC")
+    private val primary get() = c("#2F5FB3", "#A8C7FA")
+    private val onPrimary get() = c("#FFFFFF", "#0A2F5C")
+    private val primaryContainer get() = c("#D7E3FF", "#1D3A7A")
+    private val onPrimaryContainer get() = c("#0A2F5C", "#D7E3FF")
+    private val secondaryContainer get() = c("#E1E5F5", "#2A3352")
+    private val onSecondaryContainer get() = c("#1A2340", "#DCE3F7")
+    private val tertiaryContainer get() = c("#FFE9B8", "#4A3808")
+    private val onTertiaryContainer get() = c("#3A2A02", "#FFE9B8")
+    private val blue get() = c("#2F6FB3", "#7FB8EC")
+    private val violet get() = c("#5B4BC4", "#B4A7FA")
+    private val gold get() = c("#8A6400", "#F2C14E")
+    private val green get() = c("#146C43", "#6FE3A5")
+    private val line get() = c("#C4CE E2".replace(" ",""), "#2E3860")
+    private val cardBg get() = surfaceLow
+    private val cardBg2 get() = surface
 
     private lateinit var content: FrameLayout
     private lateinit var header: LinearLayout
@@ -81,21 +97,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setupSystemBars()
 
-        val root = FrameLayout(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#0A1030"), bg, Color.parseColor("#070B24"))
-            )
-        }
-        // Alone decorativo in alto, dietro a tutto
-        root.addView(View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#332A63B8"), Color.TRANSPARENT)
-            ).apply { shape = GradientDrawable.OVAL }
-        }, FrameLayout.LayoutParams(dp(340), dp(340), Gravity.TOP or Gravity.END).apply {
-            topMargin = -dp(150); rightMargin = -dp(110)
-        })
+        val root = FrameLayout(this).apply { setBackgroundColor(bg) }
 
         val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         header = buildHeader()
@@ -105,11 +107,8 @@ class MainActivity : Activity() {
 
         nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#101736")); cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), line)
-            }
-            elevation = dp(10).toFloat()
+            background = rounded(surfaceHigh, 28)
+            elevation = dp(3).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         navWrap = FrameLayout(this).apply {
@@ -151,8 +150,11 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
+            val lightBars = if (dark) 0 else
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             window.insetsController?.setSystemBarsAppearance(
-                0, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                lightBars, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             )
         } else {
@@ -222,42 +224,42 @@ class MainActivity : Activity() {
     }
 
     private fun chip(s: String, color: Int): TextView = text(s, 11.5f, color, bold = true).apply {
-        background = rounded(Color.argb(38, Color.red(color), Color.green(color), Color.blue(color)), 999)
+        background = rounded(secondaryContainer, 8, line)
         setPadding(dp(11), dp(6), dp(11), dp(6))
         layoutParams = LinearLayout.LayoutParams(-2, -2)
     }
 
     private fun button(s: String, kind: String = "secondary", onClick: () -> Unit): TextView =
         text(s, 15f, when (kind) {
-            "gold" -> Color.parseColor("#241A02"); else -> ink
+            "primary" -> onPrimary
+            "gold" -> onTertiaryContainer
+            else -> primary
         }, bold = true).apply {
             gravity = Gravity.CENTER
-            minHeight = dp(56); minimumHeight = dp(56)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            minHeight = dp(52); minimumHeight = dp(52)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             maxLines = 2
             isClickable = true; isFocusable = true
             contentDescription = s
             background = rippleBg(when (kind) {
-                "primary" -> gradient(Color.parseColor("#3D7FC4"), violet, 999)
-                "gold" -> gradient(Color.parseColor("#FFD977"), gold, 999)
-                else -> rounded(Color.parseColor("#161F4D"), 999, line)
+                "primary" -> rounded(primary, 999)
+                "gold" -> rounded(tertiaryContainer, 999)
+                else -> rounded(Color.TRANSPARENT, 999, line)
             })
             setOnClickListener { onClick() }
         }
 
     private fun card(block: LinearLayout.() -> Unit): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(cardBg2, cardBg)
-        ).apply { cornerRadius = dp(24).toFloat(); setStroke(dp(1), line) }
-        elevation = dp(3).toFloat()
+        background = rounded(surfaceLow, 28)
+        elevation = dp(1).toFloat()
         setPadding(dp(20), dp(18), dp(20), dp(18))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
         block()
     }
 
     private fun iconBadge(iconName: String, color: Int): FrameLayout = FrameLayout(this).apply {
-        background = rounded(Color.argb(40, Color.red(color), Color.green(color), Color.blue(color)), 16)
+        background = rounded(secondaryContainer, 16)
         layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
         addView(icon(iconName, 30, color), FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
     }
@@ -268,7 +270,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(10); bottomMargin = dp(14)
             }
-            addView(text(eyebrow.uppercase(), 11.5f, gold, bold = true).apply {
+            addView(text(eyebrow.uppercase(), 11.5f, primary, bold = true).apply {
                 letterSpacing = 0.14f
             })
             addView(text(title, 24f, ink, bold = true).apply {
@@ -286,7 +288,7 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.2.1"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.3.0"}", blue))
     }
 
     private fun page(block: LinearLayout.() -> Unit) {
@@ -326,14 +328,14 @@ class MainActivity : Activity() {
                 minimumHeight = dp(64); isClickable = true; isFocusable = true
                 contentDescription = if (selected) "Sezione $name, selezionata" else "Vai alla sezione $name"
                 background = rippleBg(
-                    if (selected) gradient(Color.parseColor("#2A3A8F"), Color.parseColor("#3D2E7A"), 22)
-                    else rounded(Color.TRANSPARENT, 22)
+                    if (selected) rounded(primaryContainer, 999)
+                    else rounded(Color.TRANSPARENT, 999)
                 )
                 setPadding(dp(2), dp(8), dp(2), dp(7))
-                addView(icon(iconName, 23, if (selected) gold else muted).apply {
+                addView(icon(iconName, 23, if (selected) onPrimaryContainer else muted).apply {
                     layoutParams = LinearLayout.LayoutParams(dp(23), dp(23)).apply { gravity = Gravity.CENTER_HORIZONTAL }
                 })
-                addView(text(name, 12f, if (selected) ink else muted, bold = selected).apply {
+                addView(text(name, 12f, if (selected) onPrimaryContainer else muted, bold = selected).apply {
                     gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
@@ -405,7 +407,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.2.1"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.3.0"}",
                                 13.5f, muted))
                         })
                     })
@@ -420,14 +422,19 @@ class MainActivity : Activity() {
                                 13f, muted).apply { setPadding(0, dp(3), dp(10), 0) })
                         })
                         val on = prefs.getBoolean("auto_updates", true)
-                        addView(chip(if (on) "Attivi" else "Disattivi", if (on) green else muted).apply {
-                            isClickable = true; isFocusable = true
-                            contentDescription = "Aggiornamenti automatici: " + if (on) "attivi, tocca per disattivare" else "disattivi, tocca per attivare"
-                            setOnClickListener {
-                                prefs.edit().putBoolean("auto_updates", !on).apply()
-                                toast(if (!on) "Aggiornamenti automatici attivi." else "Aggiornamenti automatici disattivi: usa Controlla aggiornamenti.")
-                                show(current)
-                                if (!on) checkUpdates(force = true)
+                        addView(Switch(this@MainActivity).apply {
+                            isChecked = on
+                            contentDescription = "Aggiornamenti automatici"
+                            thumbTintList = ColorStateList(
+                                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                                intArrayOf(onPrimary, muted))
+                            trackTintList = ColorStateList(
+                                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                                intArrayOf(primary, surfaceHigh))
+                            setOnCheckedChangeListener { _, checked ->
+                                prefs.edit().putBoolean("auto_updates", checked).apply()
+                                toast(if (checked) "Aggiornamenti automatici attivi." else "Aggiornamenti automatici disattivi: usa Controlla aggiornamenti.")
+                                if (checked) checkUpdates(force = true)
                             }
                         })
                     })
@@ -445,11 +452,8 @@ class MainActivity : Activity() {
 
     private fun heroCard(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#1D3A7A"), Color.parseColor("#3D2E7A"), Color.parseColor("#141A42"))
-        ).apply { cornerRadius = dp(28).toFloat(); setStroke(dp(1), Color.parseColor("#3A4A96")) }
-        elevation = dp(6).toFloat()
+        background = rounded(primaryContainer, 32)
+        elevation = dp(1).toFloat()
         setPadding(dp(22), dp(22), dp(22), dp(22))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
         addView(LinearLayout(this@MainActivity).apply {
@@ -459,11 +463,11 @@ class MainActivity : Activity() {
                 (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(14)
             })
         })
-        addView(text("Benvenuto nel\nCignoverse", 30f, ink, bold = true, spacing = 1.12f).apply {
+        addView(text("Benvenuto nel\nCignoverse", 30f, onPrimaryContainer, bold = true, spacing = 1.12f).apply {
             setPadding(0, dp(16), 0, dp(8))
         })
         addView(text("Progetti, Casate e lore della community, più l'app manager per scaricare e aggiornare tutte le app.",
-            15f, Color.parseColor("#C9D4F5")))
+            15f, onPrimaryContainer))
         addView(button("Fai il test di Smistamento", "gold") {
             openUrl("https://www.cignoverse.it/smistamento")
         }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) } })
@@ -670,11 +674,8 @@ class MainActivity : Activity() {
         val others = pendingUpdates.drop(1)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#4A3808"), Color.parseColor("#2A2105"))).apply {
-                cornerRadius = dp(24).toFloat(); setStroke(dp(1), gold)
-            }
-            elevation = dp(4).toFloat()
+            background = rounded(tertiaryContainer, 28)
+            elevation = dp(1).toFloat()
             setPadding(dp(20), dp(18), dp(20), dp(18))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
             addView(LinearLayout(this@MainActivity).apply {
@@ -683,21 +684,22 @@ class MainActivity : Activity() {
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
-                    addView(text("Aggiornamento disponibile", 17.5f, ink, bold = true))
+                    addView(text("Aggiornamento disponibile", 17.5f, onTertiaryContainer, bold = true))
                     addView(text("${app.name} ${app.versionName}" +
                         if (others.isNotEmpty()) " · e " + others.joinToString { it.name } else "",
-                        13.5f, Color.parseColor("#E8D9A8")).apply { setPadding(0, dp(2), 0, 0) })
+                        13.5f, onTertiaryContainer).apply { setPadding(0, dp(2), 0, 0) })
                 })
             })
             bannerNote = text(when {
                 ready -> "${app.name} ${app.versionName} è pronta: Android ti chiederà conferma per installarla."
                 downloadingUpdate == app.id -> "Scarico ${app.name} ${app.versionName} in background…"
                 else -> "La scarico in background; per installarla Android ti chiederà conferma."
-            }, 13.5f, Color.parseColor("#E8D9A8")).apply { setPadding(0, dp(12), 0, dp(10)) }
+            }, 13.5f, onTertiaryContainer).apply { setPadding(0, dp(12), 0, dp(10)) }
             addView(bannerNote)
             bannerBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100; progress = if (ready) 100 else 0
-                progressTintList = ColorStateList.valueOf(gold)
+                progressTintList = ColorStateList.valueOf(primary)
+                progressBackgroundTintList = ColorStateList.valueOf(surfaceHigh)
                 layoutParams = LinearLayout.LayoutParams(-1, dp(6)).apply { bottomMargin = dp(14) }
             }
             addView(bannerBar)
@@ -724,16 +726,47 @@ class MainActivity : Activity() {
         }
     }
 
+
+    // Dialogo Material 3: stessa superficie, forme e pulsanti del resto dell'app.
+    private fun materialDialog(title: String, message: String,
+                               positive: String? = null, onPositive: (() -> Unit)? = null,
+                               negative: String? = null,
+                               extra: View? = null, cancelable: Boolean = true): AlertDialog {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(surfaceHigh, 28)
+            setPadding(dp(24), dp(24), dp(24), dp(16))
+            addView(text(title, 20f, ink, bold = true))
+            if (message.isNotEmpty()) addView(text(message, 14.5f, muted).apply {
+                setPadding(0, dp(12), 0, 0)
+            })
+            if (extra != null) addView(extra)
+        }
+        val dialog = AlertDialog.Builder(this).setView(col).setCancelable(cancelable).create()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
+            setPadding(0, dp(20), 0, 0)
+        }
+        if (negative != null) row.addView(button(negative) { dialog.dismiss() }.apply {
+            minHeight = dp(48); minimumHeight = dp(48)
+        }, LinearLayout.LayoutParams(-2, -2))
+        if (positive != null) row.addView(button(positive, "primary") {
+            dialog.dismiss(); onPositive?.invoke()
+        }.apply { minHeight = dp(48); minimumHeight = dp(48) },
+            LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        if (negative != null || positive != null) col.addView(row)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        return dialog
+    }
+
     private fun ensureInstallPermission(): Boolean {
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(this)
-                .setTitle("Permesso di installazione")
-                .setMessage("Per installare le app del Cignoverse, Android chiede di consentire a Cignoverse l'installazione di app. Ti porto nelle impostazioni: attiva il consenso e torna qui.")
-                .setPositiveButton("Vai alle impostazioni") { _, _ ->
+            materialDialog("Permesso di installazione",
+                "Per installare le app del Cignoverse, Android chiede di consentire a Cignoverse l'installazione di app. Ti porto nelle impostazioni: attiva il consenso e torna qui.",
+                positive = "Vai alle impostazioni", onPositive = {
                     needsRefresh = true
                     startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-                }
-                .setNegativeButton("Annulla", null).show()
+                }, negative = "Annulla").show()
             return false
         }
         return true
@@ -746,7 +779,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.2.1")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.3.0")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -777,23 +810,32 @@ class MainActivity : Activity() {
 
     private fun downloadAndInstall(app: AppEntry) {
         if (!ensureInstallPermission()) return
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Scarico ${app.name}")
-            .setMessage("Download in corso…")
-            .setView(FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(bar) })
-            .setCancelable(false).create()
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(primary)
+            progressBackgroundTintList = ColorStateList.valueOf(surface)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(8))
+        }
+        val pctLabel = text("Download in corso… 0%", 13.5f, muted).apply {
+            setPadding(0, dp(10), 0, 0)
+        }
+        val extra = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, dp(18), 0, dp(4))
+            addView(bar); addView(pctLabel)
+        }
+        val dialog = materialDialog("Scarico ${app.name}",
+            "Sto scaricando ${app.name} ${app.versionName}. Al termine Android ti chiederà conferma per installarla.",
+            extra = extra, cancelable = false)
         dialog.show()
         downloadApk(app,
-            onProgress = { pct -> runOnUiThread { bar.progress = pct } },
+            onProgress = { pct -> runOnUiThread { bar.progress = pct; pctLabel.text = "Download in corso… $pct%" } },
             onDone = { file -> runOnUiThread { dialog.dismiss(); installApk(app, file) } },
             onError = { runOnUiThread {
                 dialog.dismiss()
-                if (!isFinishing && !isDestroyed) AlertDialog.Builder(this)
-                    .setTitle("Download non riuscito")
-                    .setMessage("Non sono riuscito a scaricare ${app.name}. Controlla la connessione e riprova.")
-                    .setPositiveButton("Riprova") { _, _ -> downloadAndInstall(app) }
-                    .setNegativeButton("Chiudi", null).show()
+                if (!isFinishing && !isDestroyed) materialDialog("Download non riuscito",
+                    "Non sono riuscito a scaricare ${app.name}. Controlla la connessione e riprova.",
+                    positive = "Riprova", onPositive = { downloadAndInstall(app) },
+                    negative = "Chiudi").show()
             } })
     }
 
@@ -866,7 +908,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.2.1", 8, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.3.0", 9, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "ic_sparkle", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
