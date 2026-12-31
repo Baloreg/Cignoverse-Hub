@@ -96,6 +96,10 @@ class MainActivity : Activity() {
     private var bannerBar: ProgressBar? = null
     private var bannerBtn: TextView? = null
     private var bannerNote: TextView? = null
+    // Dialogo aggiornamento all'apertura: una volta per versione in questa
+    // sessione; «Salta» rimanda di 24 ore (stessa chiave del banner).
+    private val updateDialogShown = mutableSetOf<String>()
+    private var updateDialogShowing = false
     @Volatile private var catalogLoading = false
     private val catalogCallbacks = mutableListOf<(Boolean) -> Unit>()
 
@@ -165,6 +169,7 @@ class MainActivity : Activity() {
         setContentView(root)
         root.requestApplyInsets()
         show("Home")
+        UpdateNotifier.ensureChannel(this)
         scheduleUpdateJob()
         askNotificationsOnFirstLaunch()
         // Controllo aggiornamenti automatico a ogni apertura, senza clic.
@@ -353,7 +358,7 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.3"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.4"}", blue))
         gearButton = buildGear().apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(10) }
         }
@@ -414,20 +419,26 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), topInset + dp(10), dp(20), dp(16))
-            // Header dentro lo scroll: scorre via col contenuto.
+            // Header solo nella homepage: nelle altre sezioni non serve,
+            // resta l'ingranaggio flottante per le Impostazioni.
             (header.parent as? android.view.ViewGroup)?.removeView(header)
-            header.setPadding(0, dp(4), 0, dp(8))
-            addView(header, LinearLayout.LayoutParams(-1, -2))
+            if (current == "Home") {
+                header.setPadding(0, dp(4), 0, dp(8))
+                addView(header, LinearLayout.LayoutParams(-1, -2))
+            }
             block()
         }
         val scroll = ScrollView(this).apply {
             addView(col); isFillViewport = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = false
-            setOnScrollChangeListener { _, _, y, _, _ -> setFloatingGear(y > dp(72)) }
+            setOnScrollChangeListener { _, _, y, _, _ ->
+                setFloatingGear(current != "Home" || y > dp(72))
+            }
         }
         floatingGearShown = false
         floatingGear?.apply { alpha = 0f; translationY = -dp(16).toFloat(); visibility = View.GONE }
+        if (current != "Home") setFloatingGear(true)
         content.removeAllViews(); content.addView(scroll)
         if (animationsEnabled) {
             for (i in 0 until col.childCount) {
@@ -467,12 +478,13 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
-                if (name == "App" && pendingUpdates.isNotEmpty()) {
-                    addView(text(pendingUpdates.size.toString(), 11f, onTertiaryContainer, bold = true).apply {
+                val appBadge = pendingUpdates.count { it.pkg != packageName }
+                if (name == "App" && appBadge > 0) {
+                    addView(text(appBadge.toString(), 11f, onTertiaryContainer, bold = true).apply {
                         gravity = Gravity.CENTER; background = rounded(tertiaryContainer, 999)
                         setPadding(dp(7), dp(1), dp(7), dp(1))
                         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(2) }
-                        contentDescription = "${pendingUpdates.size} aggiornamenti disponibili"
+                        contentDescription = "$appBadge aggiornamenti disponibili"
                     })
                 }
                 pressFeedback(this)
@@ -517,7 +529,11 @@ class MainActivity : Activity() {
                 })
                 if (favoriteIds().isNotEmpty()) addView(text("★ Preferite in cima, nell'ordine scelto da te. Usa ↑ e ↓ per riordinarle.",
                     13f, muted).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) } })
-                sortedCatalog().forEach { addView(appCard(it, compact = false)) }
+                // Niente Cigno Hub nel manager: è l'app stessa, sarebbe una
+                // ripetizione. I suoi aggiornamenti arrivano con dialogo,
+                // banner e notifica.
+                sortedCatalog().filter { it.pkg != packageName }
+                    .forEach { addView(appCard(it, compact = false)) }
                 addView(text("Le app senza APK sono in arrivo: appena una versione sarà pronta, qui comparirà il pulsante per installarla.",
                     13f, muted).apply { setPadding(dp(4), dp(2), dp(4), 0) })
             }
@@ -555,7 +571,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.3"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.4"}",
                                 13.5f, muted))
                         })
                     })
@@ -593,7 +609,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                             addView(text("Notifiche aggiornamenti", 15.5f, ink, bold = true))
-                            addView(text("Quando esce una nuova versione ti avviso con una notifica e in app, con il badge su App e sull'ingranaggio in alto.",
+                            addView(text("Quando esce una nuova versione te lo dico a schermo appena apri l'app, con notifica e badge su App e sull'ingranaggio in alto.",
                                 13f, muted).apply { setPadding(0, dp(3), dp(10), 0) })
                         })
                         addView(Switch(this@MainActivity).apply {
@@ -610,6 +626,29 @@ class MainActivity : Activity() {
                     })
                     addView(button("Controlla aggiornamenti") { checkUpdates(force = true, manual = true) }.apply {
                         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
+                    })
+                    val notifOk = UpdateNotifier.canNotify(this@MainActivity)
+                    addView(text(if (notifOk)
+                        "Notifiche sul telefono: attive. Controllo in background ogni ora circa."
+                        else "Notifiche sul telefono: NON attive (permesso mancante). Senza permesso la notifica di aggiornamento non può arrivare.",
+                        13f, if (notifOk) muted else gold).apply {
+                        setPadding(0, dp(12), 0, 0)
+                    })
+                    addView(button(if (notifOk) "Prova notifica" else "Attiva notifiche") {
+                        if (UpdateNotifier.canNotify(this@MainActivity)) {
+                            if (UpdateNotifier.notifyTest(this@MainActivity))
+                                toast("Notifica di prova inviata: controlla la tendina del telefono.")
+                            else toast("Notifica non inviata: controlla il permesso nelle impostazioni del telefono.")
+                        } else {
+                            requestNotificationPermission()
+                            try {
+                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                            } catch (e: Exception) { }
+                            needsRefresh = true
+                        }
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
                     })
                     val last = prefs.getLong("last_update_check", 0L)
                     addView(text(if (last > 0) "Ultimo controllo: " + java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale.ITALIAN).format(java.util.Date(last))
@@ -803,24 +842,42 @@ class MainActivity : Activity() {
                 })
                 if (!isFinishing && !isDestroyed) show(current)
             }
-            maybeAutoDownload()
+            // Appena aperta l'app, se c'è una versione nuova la dico a
+            // schermo con un dialogo chiaro: scarica e installa, o salta.
+            // Il download automatico in background parte solo se non c'è
+            // un dialogo da mostrare (già visto in questa sessione).
+            runOnUiThread {
+                if (!maybeShowUpdateDialog(force = manual)) maybeAutoDownload()
+            }
         }
     }
 
     // Prima apertura (installazione pulita): spiegazione breve e richiesta
     // permesso notifiche, così gli aggiornamenti arrivano subito.
     private fun askNotificationsOnFirstLaunch() {
-        if (prefs.getBoolean("notifications_asked", false)) return
-        prefs.edit().putBoolean("notifications_asked", true).apply()
         if (Build.VERSION.SDK_INT < 33) return
+        if (!prefs.getBoolean("update_notifications", true)) return
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED) return
+        // Senza permesso la notifica non arriva proprio: lo richiedo a
+        // ogni avvio finché manca (anche dopo un aggiornamento dell'app,
+        // non solo all'installazione pulita). Se Android lo ha bloccato
+        // in modo permanente, nelle Impostazioni c'è il pulsante per
+        // aprire le impostazioni notifiche del telefono.
+        if (prefs.getBoolean("notifications_asked", false)) {
+            requestNotificationPermission(); return
+        }
         try {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Avvisi di aggiornamento")
                 .setMessage("Vuoi ricevere una notifica quando esce una nuova versione delle app Cignoverse? Così la installi subito, senza dover controllare a mano.")
-                .setPositiveButton("Sì, avvisami") { _, _ -> requestNotificationPermission() }
-                .setNegativeButton("Non ora", null)
+                .setPositiveButton("Sì, avvisami") { _, _ ->
+                    prefs.edit().putBoolean("notifications_asked", true).apply()
+                    requestNotificationPermission()
+                }
+                .setNegativeButton("Non ora") { _, _ ->
+                    prefs.edit().putBoolean("notifications_asked", true).apply()
+                }
                 .show()
         } catch (e: Exception) { requestNotificationPermission() }
     }
@@ -834,7 +891,9 @@ class MainActivity : Activity() {
             val js = getSystemService(android.app.job.JobScheduler::class.java)
             val comp = android.content.ComponentName(this, UpdateCheckJobService::class.java)
             val job = android.app.job.JobInfo.Builder(42, comp)
-                .setPeriodic(6 * 60 * 60 * 1000L, 60 * 60 * 1000L)
+                // Ogni ora circa: la notifica deve arrivare in giornata,
+                // non al controllo dopo 6 ore.
+                .setPeriodic(60 * 60 * 1000L, 15 * 60 * 1000L)
                 .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true).build()
             js?.schedule(job)
@@ -853,11 +912,77 @@ class MainActivity : Activity() {
             // Download già fallito per questa versione: niente loop, riprova domani o a mano.
             val failed = prefs.getLong("failed_${app.id}_${app.versionCode}", 0L)
             now - failed >= 24 * 60 * 60 * 1000L
-        }
+        }.sortedBy { if (it.pkg == packageName) 0 else 1 }
         if (pendingUpdates.isNotEmpty()) {
             UpdateNotifier.notifyIfNew(this, pendingUpdates.map { Triple(it.id, it.name, it.versionName to it.versionCode) })
             runOnUiThread { if (!isFinishing && !isDestroyed) show(current) }
         }
+    }
+
+    // Dialogo a schermo all'apertura quando c'è una versione nuova:
+    // prima l'Hub stesso, poi le altre app del catalogo, una alla volta.
+    // «Scarica e installa» scarica con avanzamento e passa a Android per
+    // la conferma; «Salta» rimanda la stessa versione di 24 ore senza
+    // insistere a ogni apertura. Non blocca l'uso dell'app.
+    private fun maybeShowUpdateDialog(force: Boolean = false): Boolean {
+        if (isFinishing || isDestroyed || updateDialogShowing) return updateDialogShowing
+        val app = pendingUpdates.firstOrNull {
+            force || "${it.id}_${it.versionCode}" !in updateDialogShown
+        } ?: return false
+        updateDialogShown.add("${app.id}_${app.versionCode}")
+        updateDialogShowing = true
+        val installed = installedVersion(app.pkg)
+        val others = pendingUpdates.filter { it.id != app.id }
+        val ready = downloadedUpdate?.first?.id == app.id
+        val message = buildString {
+            append("È stato trovato un nuovo aggiornamento")
+            append(if (app.pkg == packageName) " dell'app" else " per ${app.name}")
+            append(": ${app.name} ${app.versionName}")
+            if (installed != null) append(" (hai la ${installed.second})")
+            append(".")
+            if (app.changelog.isNotBlank()) append("\n\nNovità: ${app.changelog}")
+            if (others.isNotEmpty()) append("\n\nCi sono aggiornamenti anche per " +
+                others.joinToString { it.name + " " + it.versionName } + ".")
+            append("\n\nVuoi scaricarlo e installarlo adesso? " +
+                "Se salti, te lo ripropongo domani; resta comunque nel banner e nell'app manager.")
+        }
+        val dialog = materialDialog(
+            title = "Nuovo aggiornamento trovato",
+            message = message,
+            positive = if (ready) "Installa aggiornamento" else "Scarica e installa",
+            onPositive = {
+                updateDialogShowing = false
+                val dl = downloadedUpdate
+                if (dl != null && dl.first.id == app.id) {
+                    if (ensureInstallPermission()) installApk(dl.first, dl.second)
+                } else if (downloadingUpdate == app.id) {
+                    toast("Sto già scaricando ${app.name} ${app.versionName}: a fine download ti chiedo conferma per installarla.")
+                    show(current)
+                } else {
+                    prefs.edit().remove("failed_${app.id}_${app.versionCode}").apply()
+                    downloadAndInstall(app)
+                }
+            },
+            negative = "Salta",
+            onNegative = {
+                updateDialogShowing = false
+                snoozeUpdate(app)
+                // Se c'è un'altra app da aggiornare, la propongo subito dopo.
+                if (!maybeShowUpdateDialog()) show(current)
+            },
+            onCancel = {
+                updateDialogShowing = false
+                snoozeUpdate(app)
+                show(current)
+            })
+        dialog.show()
+        return true
+    }
+
+    private fun snoozeUpdate(app: AppEntry) {
+        prefs.edit().putLong("snooze_${app.id}_${app.versionCode}",
+            System.currentTimeMillis()).apply()
+        pendingUpdates = pendingUpdates.filter { it.id != app.id }
     }
 
     private fun maybeAutoDownload() {
@@ -958,7 +1083,8 @@ class MainActivity : Activity() {
     // Dialogo Material 3: stessa superficie, forme e pulsanti del resto dell'app.
     private fun materialDialog(title: String, message: String,
                                positive: String? = null, onPositive: (() -> Unit)? = null,
-                               negative: String? = null,
+                               negative: String? = null, onNegative: (() -> Unit)? = null,
+                               onCancel: (() -> Unit)? = null,
                                extra: View? = null, cancelable: Boolean = true): AlertDialog {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -975,7 +1101,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
             setPadding(0, dp(20), 0, 0)
         }
-        if (negative != null) row.addView(button(negative) { dialog.dismiss() }.apply {
+        if (onCancel != null) dialog.setOnCancelListener { onCancel.invoke() }
+        if (negative != null) row.addView(button(negative) {
+            dialog.dismiss(); onNegative?.invoke()
+        }.apply {
             minHeight = dp(48); minimumHeight = dp(48)
         }, LinearLayout.LayoutParams(-2, -2))
         if (positive != null) row.addView(button(positive, "primary") {
@@ -1007,7 +1136,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.3")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.4")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1210,7 +1339,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.3", 15, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.4", 16, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
