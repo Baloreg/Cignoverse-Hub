@@ -28,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -37,7 +38,8 @@ import kotlin.concurrent.thread
 data class AppEntry(
     val id: String, val name: String, val pkg: String, val status: String,
     val description: String, val versionName: String, val versionCode: Long,
-    val apkUrl: String, val pageUrl: String, val icon: String, val color: Int
+    val apkUrl: String, val pageUrl: String, val icon: String, val color: Int,
+    val changelog: String = ""
 )
 
 data class House(val name: String, val icon: String, val traits: String, val role: String, val color: Int)
@@ -104,7 +106,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        catalog = defaultCatalog()
+        catalog = cachedCatalog() ?: defaultCatalog()
+        recordInstalledHistory()
         setupSystemBars()
 
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
@@ -350,7 +353,7 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.2"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.4.3"}", blue))
         gearButton = buildGear().apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(10) }
         }
@@ -512,7 +515,9 @@ class MainActivity : Activity() {
                     14.5f, muted).apply {
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) }
                 })
-                catalog.forEach { addView(appCard(it, compact = false)) }
+                if (favoriteIds().isNotEmpty()) addView(text("★ Preferite in cima, nell'ordine scelto da te. Usa ↑ e ↓ per riordinarle.",
+                    13f, muted).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) } })
+                sortedCatalog().forEach { addView(appCard(it, compact = false)) }
                 addView(text("Le app senza APK sono in arrivo: appena una versione sarà pronta, qui comparirà il pulsante per installarla.",
                     13f, muted).apply { setPadding(dp(4), dp(2), dp(4), 0) })
             }
@@ -550,7 +555,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.2"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.3"}",
                                 13.5f, muted))
                         })
                     })
@@ -611,6 +616,19 @@ class MainActivity : Activity() {
                                  else "Nessun controllo ancora effettuato.",
                         12.5f, muted).apply { setPadding(dp(4), dp(10), 0, 0) })
                 })
+                addView(sectionTitle("Cronologia", "Aggiornamenti installati"))
+                val history = updateHistory()
+                if (history.isEmpty()) addView(card {
+                    addView(text("Nessun aggiornamento registrato ancora: quando installi una versione nuova, qui trovi data e novità.", 14.5f, muted))
+                }) else history.forEach { h ->
+                    addView(card {
+                        addView(text("${h.optString("name")} ${h.optString("version")}", 16.5f, ink, bold = true))
+                        addView(text(java.text.SimpleDateFormat("d MMMM yyyy, HH:mm", java.util.Locale.ITALIAN)
+                            .format(java.util.Date(h.optLong("date"))), 12.5f, muted).apply { setPadding(0, dp(3), 0, 0) })
+                        val notes = h.optString("notes")
+                        if (notes.isNotEmpty()) addView(text(notes, 14f, muted).apply { setPadding(0, dp(8), 0, 0) })
+                    })
+                }
             }
         }
     }
@@ -650,6 +668,20 @@ class MainActivity : Activity() {
                     setPadding(0, dp(2), 0, 0)
                 })
             })
+            val fav = isFavorite(app.id)
+            addView(text(if (fav) "★" else "☆", 26f, if (fav) gold else muted, bold = true).apply {
+                gravity = Gravity.CENTER; minWidth = dp(48); minHeight = dp(48)
+                contentDescription = if (fav) "Togli ${app.name} dalle preferite" else "Fissa ${app.name} tra le preferite"
+                isClickable = true; isFocusable = true
+                setOnClickListener { toggleFavorite(app.id); show("App") }
+            })
+        })
+        if (isFavorite(app.id)) addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0)
+            addView(button("↑ Sposta su") { moveFavorite(app.id, -1); show("App") },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(button("↓ Sposta giù") { moveFavorite(app.id, 1); show("App") },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
         })
         addView(text(app.description, 14.5f, muted).apply {
             setPadding(0, dp(12), 0, 0)
@@ -975,7 +1007,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.2")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.3")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1075,7 +1107,8 @@ class MainActivity : Activity() {
                 conn.setRequestProperty("Cache-Control", "no-cache")
                 conn.setRequestProperty("Pragma", "no-cache")
                 if (conn.responseCode !in 200..299) { finishCatalogLoad(onDone, false); return@thread }
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                val raw = conn.inputStream.bufferedReader().readText()
+                val json = JSONObject(raw)
                 val arr = json.getJSONArray("apps")
                 val list = mutableListOf<AppEntry>()
                 for (i in 0 until arr.length()) {
@@ -1088,12 +1121,16 @@ class MainActivity : Activity() {
                         versionName = o.optString("versionName"),
                         versionCode = o.optLong("versionCode"),
                         apkUrl = o.optString("apkUrl"), pageUrl = o.optString("pageUrl"),
-                        icon = fallback?.icon ?: "logo_cignoverse", color = fallback?.color ?: gold
+                        icon = fallback?.icon ?: "logo_cignoverse", color = fallback?.color ?: gold,
+                        changelog = o.optString("changelog")
                     ))
                 }
                 if (list.isNotEmpty()) {
+                    // Cache catalogo: avvio istantaneo anche offline.
+                    try { File(filesDir, "catalog-cache.json").writeText(raw) } catch (e: Exception) { }
                     val changed = list != catalog
                     catalog = list
+                    recordInstalledHistory()
                     if (changed) runOnUiThread { if (!isFinishing && !isDestroyed) show(current) }
                 }
                 finishCatalogLoad(onDone, list.isNotEmpty())
@@ -1101,10 +1138,79 @@ class MainActivity : Activity() {
         }
     }
 
+
+    // ---------- preferite, cronologia, cache catalogo ----------
+    private fun favoriteIds(): List<String> =
+        prefs.getString("favorite_apps", "")!!.split(",").filter { it.isNotBlank() }
+    private fun isFavorite(id: String) = favoriteIds().contains(id)
+    private fun toggleFavorite(id: String) {
+        val favs = favoriteIds().toMutableList()
+        if (favs.contains(id)) favs.remove(id) else favs.add(id)
+        prefs.edit().putString("favorite_apps", favs.joinToString(",")).apply()
+        toast(if (favs.contains(id)) "Aggiunta alle preferite, in cima al manager." else "Tolta dalle preferite.")
+    }
+    private fun moveFavorite(id: String, dir: Int) {
+        val favs = favoriteIds().toMutableList(); val i = favs.indexOf(id); val j = i + dir
+        if (i < 0 || j < 0 || j >= favs.size) return
+        favs[i] = favs[j]; favs[j] = id
+        prefs.edit().putString("favorite_apps", favs.joinToString(",")).apply()
+    }
+    private fun sortedCatalog(): List<AppEntry> {
+        val favs = favoriteIds()
+        return catalog.sortedWith(compareBy({ if (favs.contains(it.id)) 0 else 1 },
+            { favs.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }))
+    }
+    private fun cachedCatalog(): List<AppEntry>? = try {
+        val f = File(filesDir, "catalog-cache.json")
+        if (!f.exists()) null else {
+            val arr = JSONObject(f.readText()).getJSONArray("apps")
+            val list = mutableListOf<AppEntry>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val fb = defaultCatalog().firstOrNull { it.id == o.optString("id") }
+                list.add(AppEntry(o.optString("id"), o.optString("name"), o.optString("package"),
+                    o.optString("status"), o.optString("description"), o.optString("versionName"),
+                    o.optLong("versionCode"), o.optString("apkUrl"), o.optString("pageUrl"),
+                    fb?.icon ?: "logo_cignoverse", fb?.color ?: gold, o.optString("changelog")))
+            }
+            if (list.isEmpty()) null else list
+        }
+    } catch (e: Exception) { null }
+    private fun updateHistory(): List<JSONObject> = try {
+        val arr = JSONArray(prefs.getString("update_history", "[]"))
+        (0 until arr.length()).map { arr.getJSONObject(it) }
+            .sortedByDescending { it.optLong("date") }
+    } catch (e: Exception) { emptyList() }
+    private fun recordInstalledHistory() {
+        try {
+            val arr = JSONArray(prefs.getString("update_history", "[]"))
+            var changed = false
+            catalog.forEach { app ->
+                val installed = installedVersion(app.pkg) ?: return@forEach
+                val known = (0 until arr.length()).any {
+                    val h = arr.getJSONObject(it)
+                    h.optString("id") == app.id && h.optLong("code") == installed.first
+                }
+                if (!known) {
+                    val notes = when {
+                        app.changelog.isNotEmpty() && app.versionCode == installed.first -> app.changelog
+                        arr.length() == 0 -> "Versione rilevata sul dispositivo."
+                        else -> "Aggiornamento installato."
+                    }
+                    arr.put(JSONObject().put("id", app.id).put("name", app.name)
+                        .put("version", installed.second).put("code", installed.first)
+                        .put("date", System.currentTimeMillis()).put("notes", notes))
+                    changed = true
+                }
+            }
+            if (changed) prefs.edit().putString("update_history", arr.toString()).apply()
+        } catch (e: Exception) { }
+    }
+
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.2", 14, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.3", 15, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
@@ -1115,7 +1221,7 @@ class MainActivity : Activity() {
             Color.parseColor("#5EC8E6")),
         AppEntry("cignuroid", "Cignuroid", "com.swordfish.cignuroid", "Disponibile",
             "Retro console su Android: emulazione Libretro con interfaccia pulita, buone prestazioni e supporto ai controller. I core si scaricano alla prima apertura.",
-            "1.18.3", 265, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
+            "1.18.4", 266, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
             "https://www.cignoverse.it/progetti/cignuroid", "app_cignuroid", violet)
     )
 
