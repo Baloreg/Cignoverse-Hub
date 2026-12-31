@@ -117,8 +117,10 @@ class MainActivity : Activity() {
 
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
         // Sfondo animato dietro a tutto: aloni e stelle leggere.
-        animatedBg = AnimatedBackgroundView(this, dark)
-        root.addView(animatedBg, FrameLayout.LayoutParams(-1, -1))
+        try {
+            animatedBg = AnimatedBackgroundView(this, dark)
+            root.addView(animatedBg, FrameLayout.LayoutParams(-1, -1))
+        } catch (e: Throwable) { animatedBg = null }
 
         val main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // Header fisso in alto, sempre visibile in ogni sezione (richiesta
@@ -199,14 +201,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        animatedBg?.start()
+        try { animatedBg?.start() } catch (e: Throwable) { }
         if (::content.isInitialized && needsRefresh) { needsRefresh = false; show(current) }
         // Rientro nell'app dopo ore: ricontrolla solo se è passato l'intervallo.
         if (::content.isInitialized) checkUpdates(force = true)
     }
 
     override fun onPause() {
-        animatedBg?.stop()
+        try { animatedBg?.stop() } catch (e: Throwable) { }
         super.onPause()
     }
 
@@ -560,7 +562,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.7"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.8"}",
                                 13.5f, muted))
                         })
                     })
@@ -1128,7 +1130,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.7")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.8")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -1331,7 +1333,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.7", 19, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.4.8", 20, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",

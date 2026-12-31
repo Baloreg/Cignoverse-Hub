@@ -67,6 +67,7 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
     }
 
     fun start() {
+      try {
         if (animator != null) return
         if (!motionAllowed()) { invalidate(); return }
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -77,6 +78,7 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
             addUpdateListener { phase = it.animatedValue as Float; invalidate() }
             start()
         }
+      } catch (e: Throwable) { animator = null }
     }
 
     fun stop() {
@@ -90,6 +92,7 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
     }
 
     override fun onDraw(canvas: Canvas) {
+      try {
         super.onDraw(canvas)
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0 || h <= 0) return
@@ -111,5 +114,6 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
             starPaint.alpha = ((if (dark) 150 else 90) * twinkle).toInt()
             canvas.drawCircle(s.x * w, s.y * h, s.r * resources.displayMetrics.density, starPaint)
         }
+      } catch (e: Throwable) { stop() }
     }
 }

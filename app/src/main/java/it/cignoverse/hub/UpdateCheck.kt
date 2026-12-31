@@ -29,6 +29,7 @@ object UpdateNotifier {
     const val CHANNEL_ID = "updates_v2"
 
     fun ensureChannel(ctx: Context) {
+      try {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Aggiornamenti app",
@@ -36,6 +37,7 @@ object UpdateNotifier {
                 description = "Avvisi quando esce una nuova versione delle app Cignoverse"
                 enableVibration(true)
             })
+      } catch (e: Throwable) { }
     }
 
     fun canNotify(ctx: Context): Boolean {
@@ -82,6 +84,7 @@ object UpdateNotifier {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         val done = mutableListOf<Triple<String, String, Pair<String, Long>>>()
         for (u in fresh) {
+          try {
             val text = "${u.second} ${u.third.first} è disponibile. " +
                 "Tocca per scaricarla e installarla, oppure salta."
             val notif = builder(ctx)
@@ -89,10 +92,9 @@ object UpdateNotifier {
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .build()
-            try {
-                nm.notify(2000 + (u.first.hashCode() and 0x3FF), notif)
-                done.add(u)
-            } catch (e: Exception) { /* non segnata: riproverà */ }
+            nm.notify(2000 + (u.first.hashCode() and 0x3FF), notif)
+            done.add(u)
+          } catch (e: Throwable) { /* icona/notifica guasta: mai crash */ }
         }
         if (done.isNotEmpty()) prefs.edit().apply {
             done.forEach { putLong("notified_${it.first}", it.third.second) }
@@ -100,6 +102,7 @@ object UpdateNotifier {
     }
 
     fun notifyTest(ctx: Context, background: Boolean = false): Boolean {
+      return try {
         if (!canNotify(ctx)) return false
         ensureChannel(ctx)
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
@@ -113,7 +116,8 @@ object UpdateNotifier {
                 "L'Hub ha controllato gli aggiornamenti senza che tu aprissi l'app. Così ti avviserò quando esce una nuova versione."
                 else "Così ti avviserò quando esce una nuova versione delle app."))
             .build()
-        return try { nm.notify(1999, notif); true } catch (e: Exception) { false }
+        nm.notify(1999, notif); true
+      } catch (e: Throwable) { false }
     }
 }
 
@@ -153,7 +157,7 @@ object UpdateScheduler {
                 .build()
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
                 PERIODIC_NAME, ExistingPeriodicWorkPolicy.KEEP, periodic)
-        } catch (e: Exception) { }
+        } catch (e: Throwable) { }
     }
 
     /** Prova vera: controllo tra circa un minuto, ad app chiusa. */
@@ -169,7 +173,7 @@ object UpdateScheduler {
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(
                 TEST_NAME, ExistingWorkPolicy.REPLACE, test)
-        } catch (e: Exception) { }
+        } catch (e: Throwable) { }
     }
 }
 
@@ -182,7 +186,7 @@ class UpdateCheckWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, pa
                 .openConnection() as HttpURLConnection
             conn.connectTimeout = 10000; conn.readTimeout = 15000; conn.useCaches = false
             conn.setRequestProperty("Cache-Control", "no-cache")
-            conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.7 (background)")
+            conn.setRequestProperty("User-Agent", "CignoverseHub/1.4.8 (background)")
             if (conn.responseCode !in 200..299) return Result.retry()
             val arr = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("apps")
             val updates = mutableListOf<Triple<String, String, Pair<String, Long>>>()
