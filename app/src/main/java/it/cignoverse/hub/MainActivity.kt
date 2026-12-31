@@ -73,7 +73,10 @@ class MainActivity : Activity() {
     private lateinit var header: LinearLayout
     private lateinit var navWrap: FrameLayout
     private lateinit var nav: LinearLayout
-    private var catalog: List<AppEntry> = defaultCatalog()
+    // Niente defaultCatalog() qui: usa i colori chiaro/scuro, che leggono
+    // resources, non ancora disponibili durante la costruzione dell'Activity
+    // (crash all'avvio della 1.3.0). Il catalogo nasce in onCreate.
+    private var catalog: List<AppEntry> = emptyList()
     private var current = "Home"
     private var needsRefresh = false
 
@@ -95,6 +98,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        catalog = defaultCatalog()
         setupSystemBars()
 
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
@@ -288,7 +292,7 @@ class MainActivity : Activity() {
             addView(text("Cignoverse", 19f, ink, bold = true))
             addView(text("Hub del Club del Cigno", 12.5f, muted))
         })
-        addView(chip("v${installedVersion(packageName)?.second ?: "1.3.0"}", blue))
+        addView(chip("v${installedVersion(packageName)?.second ?: "1.3.1"}", blue))
     }
 
     private fun page(block: LinearLayout.() -> Unit) {
@@ -407,7 +411,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.3.0"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.3.1"}",
                                 13.5f, muted))
                         })
                     })
@@ -779,7 +783,7 @@ class MainActivity : Activity() {
                 val file = File(cacheDir, "${app.id}-${app.versionName}.apk")
                 val conn = URL(app.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 30000
-                conn.setRequestProperty("User-Agent", "CignoverseHub/1.3.0")
+                conn.setRequestProperty("User-Agent", "CignoverseHub/1.3.1")
                 if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
@@ -908,7 +912,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.3.0", 9, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.3.1", 10, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "ic_sparkle", gold),
         AppEntry("ecocigno", "EcoCigno", "it.cignoverse.ecocigno", "In sviluppo",
             "Raccolta differenziata: calendario personalizzabile per la tua città e promemoria.",
