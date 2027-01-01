@@ -9,8 +9,8 @@ android {
         applicationId = "it.cignoverse.hub"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.5.1"
+        versionCode = 26
+        versionName = "1.5.2"
     }
     buildTypes {
         release { isMinifyEnabled = false; isShrinkResources = false } // niente R8: crash 1.4.7 da escludere
@@ -27,6 +27,7 @@ dependencies {
 // cerca l'SDK in rete e fallisce offline.
 tasks.matching { it.name == "compileReleaseJavaWithJavac" }.configureEach { enabled = false }
 
+// 1.5.2: banner aggiornamento tolto da Home/App, avviso completo solo in Impostazioni (dialogo all'apertura invariato).
 // 1.5.1: crash avvio NoClassDefFound androidx.startup.R$string.
 // Build manuale: il dex deve includere anche R.jar (compile_and_runtime_r_class_jar),
 // altrimenti mancano tutte le classi R delle librerie e InitializationProvider crasha.

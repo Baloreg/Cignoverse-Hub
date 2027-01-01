@@ -105,11 +105,11 @@ class MainActivity : Activity() {
     private var pendingUpdates: List<AppEntry> = emptyList()
     private var downloadingUpdate: String? = null
     private var downloadedUpdate: Pair<AppEntry, File>? = null
-    private var bannerBar: ProgressBar? = null
-    private var bannerBtn: TextView? = null
-    private var bannerNote: TextView? = null
+    private var updateCardBar: ProgressBar? = null
+    private var updateCardBtn: TextView? = null
+    private var updateCardNote: TextView? = null
     // Dialogo aggiornamento all'apertura: una volta per versione in questa
-    // sessione; «Salta» rimanda di 24 ore (stessa chiave del banner).
+    // sessione; «Salta» rimanda di 24 ore (stessa chiave dell'avviso in Impostazioni).
     private val updateDialogShown = mutableSetOf<String>()
     private var updateDialogShowing = false
     @Volatile private var catalogLoading = false
@@ -508,9 +508,15 @@ class MainActivity : Activity() {
 
     private fun show(section: String) {
         current = section
+        // Riferimenti dell'avviso Impostazioni: azzerati a ogni schermata,
+        // così download in background non aggiorna viste non più a schermo.
+        updateCardBar = null; updateCardBtn = null; updateCardNote = null
         when (section) {
             "Home" -> page {
-                updateBanner()?.let { addView(it) }
+                // Niente banner aggiornamento in Home (richiesta di Luca,
+                // 1 gennaio 2027): resta il dialogo a schermo all'apertura,
+                // il badge discreto sull'ingranaggio e l'avviso completo
+                // nelle Impostazioni.
                 addView(heroCard())
                 addView(sectionTitle("Ultime usate", "Riprendi da dove eri"))
                 addView(recentAppsRow())
@@ -535,7 +541,10 @@ class MainActivity : Activity() {
                 })
             }
             "App" -> page {
-                updateBanner()?.let { addView(it) }
+                // Niente banner ingombrante nemmeno qui: gli aggiornamenti
+                // delle altre app si vedono su badge, filtro «Da aggiornare»
+                // e pulsante sulla scheda; quello dell'Hub sta nelle
+                // Impostazioni (e nel dialogo all'apertura).
                 addView(sectionTitle("App manager", "Scarica e aggiorna"))
                 addView(text("Tutte le app del Cignoverse in un unico posto: installa, apri e aggiorna quando esce una versione nuova.",
                     14.5f, muted).apply {
@@ -597,7 +606,7 @@ class MainActivity : Activity() {
                 addView(countLine)
                 // Niente Cigno Hub nel manager: è l'app stessa, sarebbe una
                 // ripetizione. I suoi aggiornamenti arrivano con dialogo,
-                // banner e notifica.
+                // avviso nelle Impostazioni e notifica.
                 addView(results)
                 refreshResults()
                 addView(text("Le app senza APK sono in arrivo: appena una versione sarà pronta, qui comparirà il pulsante per installarla.",
@@ -622,7 +631,7 @@ class MainActivity : Activity() {
             }
             else -> page {
                 addView(sectionTitle("Impostazioni", "Account e aggiornamenti"))
-                updateBanner()?.let { addView(it) }
+                addView(updateSettingsCard())
                 addView(linkCard("ic_user", blue, "Accedi o registrati",
                     "Con l'account la tua Casata dello Smistamento resta custodita nel profilo.",
                     "Accedi / Registrati", "https://www.cignoverse.it/accedi", primary = true))
@@ -637,7 +646,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.5.0"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.5.2"}",
                                 13.5f, muted))
                         })
                     })
@@ -1012,7 +1021,8 @@ class MainActivity : Activity() {
 
     private fun checkUpdates(force: Boolean, manual: Boolean = false) {
         // Rilevamento sempre, a ogni apertura/rientro: catalogo ricaricato,
-        // banner/badge/notifica tempestivi senza clic manuale. Solo il
+        // badge/notifica tempestivi senza clic manuale (avviso completo
+        // solo nelle Impostazioni). Solo il
         // download automatico resta legato all'interruttore in Impostazioni.
         loadCatalog { ok ->
             if (ok) prefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
@@ -1120,7 +1130,8 @@ class MainActivity : Activity() {
             if (others.isNotEmpty()) append("\n\nCi sono aggiornamenti anche per " +
                 others.joinToString { it.name + " " + it.versionName } + ".")
             append("\n\nVuoi scaricarlo e installarlo adesso? " +
-                "Se salti, te lo ripropongo domani; resta comunque nel banner e nell'app manager.")
+                "Se salti, te lo ripropongo domani; lo trovi comunque nelle Impostazioni" +
+                (if (app.pkg == packageName) "." else " e nell'app manager."))
         }
         val dialog = materialDialog(
             title = "Nuovo aggiornamento trovato",
@@ -1173,40 +1184,83 @@ class MainActivity : Activity() {
         downloadingUpdate = app.id
         downloadApk(app,
             onProgress = { pct -> runOnUiThread {
-                bannerBar?.progress = pct
-                bannerNote?.text = "Scarico ${app.name} ${app.versionName} in background… $pct%"
+                updateCardBar?.progress = pct
+                updateCardNote?.text = "Scarico ${app.name} ${app.versionName} in background… $pct%"
             } },
             onDone = { file ->
                 downloadingUpdate = null
                 downloadedUpdate = app to file
                 runOnUiThread {
-                    bannerBar?.progress = 100
-                    bannerNote?.text = "${app.name} ${app.versionName} è pronta: Android ti chiederà conferma per installarla."
-                    bannerBtn?.text = "Installa aggiornamento"
-                    bannerBtn?.isEnabled = true; bannerBtn?.alpha = 1f
-                    if (!isFinishing && !isDestroyed && bannerBtn == null) show(current)
+                    updateCardBar?.progress = 100
+                    updateCardNote?.text = "${app.name} ${app.versionName} è pronta: Android ti chiederà conferma per installarla."
+                    updateCardBtn?.text = "Installa aggiornamento"
+                    updateCardBtn?.isEnabled = true; updateCardBtn?.alpha = 1f
+                    if (!isFinishing && !isDestroyed && updateCardBtn == null) {
+                        toast("${app.name} ${app.versionName} è pronta: apri le Impostazioni per installarla.")
+                        show(current)
+                    }
                 }
             },
             onError = {
                 downloadingUpdate = null
                 prefs.edit().putLong("failed_${app.id}_${app.versionCode}", System.currentTimeMillis()).apply()
                 runOnUiThread {
-                    bannerNote?.text = "Download di ${app.name} non riuscito: riproverò più tardi, oppure aggiorna dall'app manager."
-                    bannerBtn?.text = "Riprova ora"; bannerBtn?.isEnabled = true; bannerBtn?.alpha = 1f
+                    updateCardNote?.text = "Download di ${app.name} non riuscito: riproverò più tardi, oppure aggiorna dalle Impostazioni."
+                    updateCardBtn?.text = "Riprova ora"; updateCardBtn?.isEnabled = true; updateCardBtn?.alpha = 1f
+                    if (!isFinishing && !isDestroyed && updateCardBtn == null)
+                        toast("Download di ${app.name} non riuscito: riprova dalle Impostazioni.")
                 }
             })
     }
 
-    private fun updateBanner(): LinearLayout? {
-        val app = pendingUpdates.firstOrNull() ?: return null
+    // Avviso aggiornamento: solo nelle Impostazioni (richiesta di Luca,
+    // 1 gennaio 2027). In Home e App niente banner ingombrante: restano
+    // dialogo a schermo all'apertura, badge discreti e, per le altre
+    // app, filtro e pulsante sulla scheda nell'App manager.
+    private fun lastUpdateCheckText(): String {
+        val last = prefs.getLong("last_update_check", 0L)
+        return if (last > 0) "Ultimo controllo: " +
+            java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale.ITALIAN)
+                .format(java.util.Date(last))
+        else "Ultimo controllo: non ancora effettuato."
+    }
+
+    private fun updateSettingsCard(): LinearLayout {
+        val app = pendingUpdates.firstOrNull()
+        if (app == null) {
+            // Nessun aggiornamento in attesa: stato chiaro anche così.
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(surface, 28, line)
+                elevation = dp(1).toFloat()
+                setPadding(dp(20), dp(18), dp(20), dp(18))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    addView(iconBadge("ic_check", green))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
+                        addView(text("Tutto aggiornato", 17.5f, ink, bold = true))
+                        addView(text("Cignoverse Hub ${installedVersion(packageName)?.second ?: "1.5.2"} · nessuna versione nuova.",
+                            13.5f, muted).apply { setPadding(0, dp(2), 0, 0) })
+                    })
+                })
+                addView(text(lastUpdateCheckText(), 12.5f, muted).apply {
+                    setPadding(0, dp(12), 0, 0)
+                })
+            }
+        }
         val ready = downloadedUpdate?.first?.id == app.id
         val others = pendingUpdates.drop(1)
+        val installed = installedVersion(app.pkg)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(tertiaryContainer, 28)
             elevation = dp(1).toFloat()
             setPadding(dp(20), dp(18), dp(20), dp(18))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
+            contentDescription = "Aggiornamento disponibile: ${app.name} ${app.versionName}"
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 addView(iconBadge("ic_download", gold))
@@ -1214,47 +1268,55 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                     addView(text("Aggiornamento disponibile", 17.5f, onTertiaryContainer, bold = true))
-                    addView(text("${app.name} ${app.versionName}" +
-                        if (others.isNotEmpty()) " · e " + others.joinToString { it.name } else "",
+                    addView(text("${app.name} ${app.versionName} disponibile" +
+                        (if (installed != null) " · hai la ${installed.second}" else "") +
+                        if (others.isNotEmpty()) "\nAnche: " +
+                            others.joinToString { it.name + " " + it.versionName } else "",
                         13.5f, onTertiaryContainer).apply { setPadding(0, dp(2), 0, 0) })
                 })
             })
-            bannerNote = text(when {
+            if (app.changelog.isNotBlank()) addView(
+                text("Novità: ${app.changelog}", 13.5f, onTertiaryContainer).apply {
+                    setPadding(0, dp(12), 0, 0)
+                })
+            updateCardNote = text(when {
                 ready -> "${app.name} ${app.versionName} è pronta: Android ti chiederà conferma per installarla."
                 downloadingUpdate == app.id -> "Scarico ${app.name} ${app.versionName} in background…"
-                else -> "La scarico in background; per installarla Android ti chiederà conferma."
+                else -> "Tocca «Scarica e installa»: scarico in background e per installarla Android ti chiederà conferma."
             }, 13.5f, onTertiaryContainer).apply { setPadding(0, dp(12), 0, dp(10)) }
-            addView(bannerNote)
-            bannerBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            addView(updateCardNote)
+            updateCardBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100; progress = if (ready) 100 else 0
                 progressTintList = ColorStateList.valueOf(primary)
                 progressBackgroundTintList = ColorStateList.valueOf(surfaceHigh)
                 layoutParams = LinearLayout.LayoutParams(-1, dp(6)).apply { bottomMargin = dp(14) }
             }
-            addView(bannerBar)
+            addView(updateCardBar)
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            bannerBtn = button(if (ready) "Installa aggiornamento" else "Aggiorna ora", "gold") {
+            updateCardBtn = button(if (ready) "Installa aggiornamento" else "Scarica e installa", "gold") {
                 val dl = downloadedUpdate
                 if (dl != null && dl.first.id == app.id) {
                     if (ensureInstallPermission()) installApk(dl.first, dl.second)
                 } else if (downloadingUpdate == null) {
                     prefs.edit().remove("failed_${app.id}_${app.versionCode}").apply()
-                    bannerBtn?.text = "Scarico…"; bannerBtn?.isEnabled = false; bannerBtn?.alpha = 0.6f
+                    updateCardBtn?.text = "Scarico…"; updateCardBtn?.isEnabled = false; updateCardBtn?.alpha = 0.6f
                     startUpdateDownload(app)
                 }
             }.apply {
                 if (!ready && downloadingUpdate == app.id) { text = "Scarico…"; isEnabled = false; alpha = 0.6f }
             }
-            row.addView(bannerBtn, LinearLayout.LayoutParams(0, -2, 1.6f))
+            row.addView(updateCardBtn, LinearLayout.LayoutParams(0, -2, 1.6f))
             row.addView(button("Più tardi") {
                 prefs.edit().putLong("snooze_${app.id}_${app.versionCode}", System.currentTimeMillis()).apply()
                 pendingUpdates = pendingUpdates.drop(1)
                 show(current)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
             addView(row)
+            addView(text(lastUpdateCheckText(), 12.5f, onTertiaryContainer).apply {
+                setPadding(0, dp(12), 0, 0)
+            })
         }
     }
-
 
     // Dialogo Material 3: stessa superficie, forme e pulsanti del resto dell'app.
     private fun materialDialog(title: String, message: String,
@@ -1543,7 +1605,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.5.0", 24, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.5.2", 26, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",
