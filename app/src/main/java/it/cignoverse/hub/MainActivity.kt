@@ -20,7 +20,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -91,6 +96,8 @@ class MainActivity : Activity() {
     private var catalog: List<AppEntry> = emptyList()
     private var releases: List<ReleaseEntry> = emptyList()
     private var current = "Home"
+    private var appQuery = ""
+    private var appFilter = "Tutte"
     private var needsRefresh = false
 
     // Aggiornamenti automatici: controllo all'avvio, al massimo ogni 6 ore.
@@ -505,6 +512,8 @@ class MainActivity : Activity() {
             "Home" -> page {
                 updateBanner()?.let { addView(it) }
                 addView(heroCard())
+                addView(sectionTitle("Ultime usate", "Riprendi da dove eri"))
+                addView(recentAppsRow())
                 addView(sectionTitle("Notizie", "Notizie importanti"))
                 if (releases.isEmpty()) {
                     addView(card { addView(text("Nessuna notizia importante per ora: qui compaiono solo le novità che contano davvero.", 14.5f, muted)) })
@@ -534,11 +543,63 @@ class MainActivity : Activity() {
                 })
                 if (favoriteIds().isNotEmpty()) addView(text("★ Preferite in cima, nell'ordine scelto da te. Usa ↑ e ↓ per riordinarle.",
                     13f, muted).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) } })
+                // Ricerca e filtri rapidi: la lista si aggiorna mentre
+                // scrivi, senza ricaricare la pagina (il campo resta a fuoco).
+                val results = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                val countLine = text("", 13f, muted, bold = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+                }
+                fun refreshResults() {
+                    results.removeAllViews()
+                    val found = filteredCatalog()
+                    val updates = updateCount()
+                    countLine.text = when {
+                        appFilter == "Da aggiornare" && found.isEmpty() -> "Nessun aggiornamento in attesa: tutto aggiornato."
+                        updates > 0 -> "${found.size} app mostrate · $updates da aggiornare"
+                        else -> "${found.size} app mostrate · nessun aggiornamento in attesa"
+                    }
+                    if (found.isEmpty()) results.addView(card {
+                        addView(text("Nessuna app trovata con questa ricerca e questo filtro. Prova a cancellare la ricerca o a scegliere «Tutte».", 14.5f, muted))
+                    }) else found.forEach { results.addView(appCard(it, compact = false)) }
+                }
+                addView(EditText(this@MainActivity).apply {
+                    hint = "Cerca un'app per nome…"
+                    setText(appQuery); setSelection(appQuery.length)
+                    textSize = 15.5f; setTextColor(ink); setHintTextColor(muted)
+                    inputType = InputType.TYPE_CLASS_TEXT
+                    isSingleLine = true
+                    background = rounded(surface, 999, line)
+                    setPadding(dp(20), dp(14), dp(20), dp(14))
+                    contentDescription = "Cerca un'app per nome"
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                        override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                        override fun afterTextChanged(e: Editable?) {
+                            appQuery = e?.toString().orEmpty(); refreshResults()
+                        }
+                    })
+                })
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+                    listOf("Tutte", "Installate", "Da aggiornare").forEachIndexed { i, f ->
+                        val label = if (f == "Da aggiornare" && updateCount() > 0)
+                            "Da aggiornare (${updateCount()})" else f
+                        addView(button(label, if (appFilter == f) "primary" else "secondary") {
+                            appFilter = f; show("App")
+                        }.apply {
+                            minHeight = dp(48); minimumHeight = dp(48); textSize = 13.5f
+                            setPadding(dp(8), dp(10), dp(8), dp(10))
+                        }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
+                    }
+                })
+                addView(countLine)
                 // Niente Cigno Hub nel manager: è l'app stessa, sarebbe una
                 // ripetizione. I suoi aggiornamenti arrivano con dialogo,
                 // banner e notifica.
-                sortedCatalog().filter { it.pkg != packageName }
-                    .forEach { addView(appCard(it, compact = false)) }
+                addView(results)
+                refreshResults()
                 addView(text("Le app senza APK sono in arrivo: appena una versione sarà pronta, qui comparirà il pulsante per installarla.",
                     13f, muted).apply { setPadding(dp(4), dp(2), dp(4), 0) })
             }
@@ -576,7 +637,7 @@ class MainActivity : Activity() {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) }
                             addView(text("Cignoverse Hub", 17f, ink, bold = true))
-                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.4.11"}",
+                            addView(text("Versione ${installedVersion(packageName)?.second ?: "1.5.0"}",
                                 13.5f, muted))
                         })
                     })
@@ -865,7 +926,85 @@ class MainActivity : Activity() {
 
     private fun launchApp(app: AppEntry) {
         val intent = packageManager.getLaunchIntentForPackage(app.pkg)
-        if (intent != null) startActivity(intent) else toast("Non riesco ad aprire ${app.name}.")
+        if (intent != null) {
+            recordRecent(app.id)
+            try { startActivity(intent) } catch (e: Exception) { toast("Non riesco ad aprire ${app.name}.") }
+        } else toast("Non riesco ad aprire ${app.name}.")
+    }
+
+    // ---------- ricerca, filtri e ultime usate ----------
+    private fun needsUpdate(app: AppEntry): Boolean {
+        if (app.apkUrl.isEmpty() || app.versionCode <= 0) return false
+        val installed = installedVersion(app.pkg) ?: return false
+        return app.versionCode > installed.first
+    }
+    private fun updateCount(): Int =
+        catalog.count { it.pkg != packageName && needsUpdate(it) }
+    private fun filteredCatalog(): List<AppEntry> {
+        val q = appQuery.trim().lowercase()
+        return sortedCatalog().filter { it.pkg != packageName }.filter { app ->
+            val byFilter = when (appFilter) {
+                "Installate" -> installedVersion(app.pkg) != null
+                "Da aggiornare" -> needsUpdate(app)
+                else -> true
+            }
+            val byQuery = q.isEmpty() || app.name.lowercase().contains(q) ||
+                app.description.lowercase().contains(q) || app.status.lowercase().contains(q)
+            byFilter && byQuery
+        }
+    }
+    private fun recentIds(): List<String> =
+        prefs.getString("recent_apps", "")!!.split(",").filter { it.isNotBlank() }
+    private fun recordRecent(id: String) {
+        val ids = (listOf(id) + recentIds().filter { it != id }).take(8)
+        prefs.edit().putString("recent_apps", ids.joinToString(",")).apply()
+    }
+    private fun removeRecent(id: String) {
+        prefs.edit().putString("recent_apps",
+            recentIds().filter { it != id }.joinToString(",")).apply()
+    }
+    private fun recentAppsRow(): View {
+        val recents = recentIds().mapNotNull { id -> catalog.firstOrNull { it.id == id } }
+            .filter { it.pkg != packageName && installedVersion(it.pkg) != null }
+        if (recents.isEmpty()) return card {
+            addView(text("Qui trovi le app che apri dall'Hub, per riaprirle con un tocco. Apri la prima dall'App manager.", 14.5f, muted))
+            addView(button("Vai all'App manager", "primary") { show("App") }.apply {
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+            })
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        recents.forEach { app ->
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                background = rippleBg(rounded(surfaceLow, 24))
+                setPadding(dp(12), dp(14), dp(12), dp(12))
+                isClickable = true; isFocusable = true
+                contentDescription = "Apri ${app.name}. Pressione lunga per toglierla dalle ultime usate."
+                layoutParams = LinearLayout.LayoutParams(dp(104), -2).apply { rightMargin = dp(12) }
+                addView(appIconBadge(app))
+                addView(text(app.name, 13.5f, ink, bold = true).apply {
+                    gravity = Gravity.CENTER; maxLines = 2; setPadding(0, dp(8), 0, 0)
+                })
+                if (needsUpdate(app)) addView(chip("Aggiorna", gold).apply {
+                    layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(6)
+                    }
+                })
+                pressFeedback(this)
+                setOnClickListener { launchApp(app) }
+                setOnLongClickListener {
+                    removeRecent(app.id)
+                    toast("${app.name} tolta dalle ultime usate.")
+                    show("Home"); true
+                }
+            })
+        }
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+            addView(row)
+        }
     }
 
 
@@ -1404,7 +1543,7 @@ class MainActivity : Activity() {
     private fun defaultCatalog() = listOf(
         AppEntry("hub", "Cignoverse Hub", "it.cignoverse.hub", "Disponibile",
             "Il portale del Club del Cigno e l'app manager: da qui scarichi e aggiorni tutte le app.",
-            "1.4.11", 23, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
+            "1.5.0", 24, "https://www.cignoverse.it/downloads/Cignoverse-Hub.apk",
             "https://www.cignoverse.it/", "logo_cignoverse", gold),
         AppEntry("cignolauncher", "CignoLauncher", "it.cignoverse.cignolauncher", "Alpha Test",
             "Launcher di Minecraft moderno e multi-instanza: modpack, account multipli e prestazioni ottimizzate.",
@@ -1412,7 +1551,7 @@ class MainActivity : Activity() {
             Color.parseColor("#5EC8E6")),
         AppEntry("cignuroid", "Cignuroid", "com.swordfish.cignuroid", "Disponibile",
             "Retro console su Android: emulazione Libretro con interfaccia pulita, buone prestazioni e supporto ai controller. I core si scaricano alla prima apertura.",
-            "1.18.5", 267, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
+            "1.19.0", 268, "https://raw.githubusercontent.com/Baloreg/Lemuroid/master/Cignuroid.apk",
             "https://www.cignoverse.it/progetti/cignuroid", "app_cignuroid", violet)
     )
 

@@ -1,7 +1,10 @@
 package it.cignoverse.hub
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -36,6 +39,16 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
 
     private var phase = 0f
     private var animator: ValueAnimator? = null
+    private var foreground = false
+    private var receiverOn = false
+    // Se il risparmio batteria si accende mentre l'Hub è aperto, lo
+    // sfondo si ferma subito; quando si spegne, riprende dalla stessa
+    // fase (niente salto, niente consumo inutile).
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            if (foreground) start() else stop()
+        }
+    }
 
     // cycles: cicli interi nel loop (1 o 2) — mai valori frazionari,
     // altrimenti a fine ciclo la posizione non coincide con l'inizio.
@@ -83,8 +96,13 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
 
     fun start() {
       try {
-        if (animator != null) return
-        if (!motionAllowed()) { invalidate(); return }
+        foreground = true
+        if (!motionAllowed()) { animator?.pause(); invalidate(); return }
+        val existing = animator
+        if (existing != null) {
+            if (existing.isPaused) existing.resume()
+            return
+        }
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 24000L
             repeatCount = ValueAnimator.INFINITE
@@ -97,12 +115,36 @@ class AnimatedBackgroundView(ctx: Context, private val dark: Boolean) : View(ctx
     }
 
     fun stop() {
-        animator?.cancel()
-        animator = null
+        // Pausa, non cancellazione: la fase resta quella, così al
+        // ritorno in primo piano il loop riprende senza salto e in
+        // background non gira nessun frame.
+        foreground = false
+        try { animator?.pause() } catch (e: Throwable) { }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        try {
+            if (!receiverOn) {
+                context.registerReceiver(powerReceiver,
+                    IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+                receiverOn = true
+            }
+        } catch (e: Throwable) { }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) { if (foreground) start() } else try { animator?.pause() } catch (e: Throwable) { }
     }
 
     override fun onDetachedFromWindow() {
         stop()
+        try {
+            if (receiverOn) { context.unregisterReceiver(powerReceiver); receiverOn = false }
+        } catch (e: Throwable) { }
+        try { animator?.cancel() } catch (e: Throwable) { }
+        animator = null
         super.onDetachedFromWindow()
     }
 
